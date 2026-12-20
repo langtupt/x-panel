@@ -265,14 +265,7 @@ English UI messages are in `apps/web/lib/locales/en.json`. The language preferen
 
 ## License
 
-X-Panel is available under the [X-Panel Non-Commercial License 1.0](LICENSE).
-Individuals and organizations may use, modify and redistribute it for
-**non-commercial purposes only**, retaining the license and attribution.
-Commercial use, including paid hosting, resale, SaaS and internal infrastructure
-supporting revenue-generating business activities, requires a separate written
-license from the applicable copyright holders. Third-party components retain
-their own licenses. This is a source-available license, not an OSI-approved
-open-source license. See [LICENSE](LICENSE) for the governing terms.
+X-Panel is licensed under the [Apache License, Version 2.0](LICENSE). You may use it commercially, subject to the terms of that license. See [NOTICE](NOTICE) for project attribution. Third-party dependencies and bundled components remain under their own licenses. No trademark rights are granted.
 
 ---
 
