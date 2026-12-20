@@ -4,20 +4,7 @@
 
 ## Giấy phép
 
-X-Panel áp dụng [X-Panel Non-Commercial License 1.0](LICENSE). Cá nhân và tổ chức
-được sử dụng, sửa đổi và phân phối lại **chỉ cho mục đích phi thương mại**, giữ
-nguyên giấy phép và thông tin tác giả. Không được bán lại, cung cấp hosting/dịch
-vụ trả phí, SaaS hoặc dùng làm hạ tầng phục vụ hoạt động kinh doanh tạo doanh thu
-nếu chưa có giấy phép riêng bằng văn bản từ chủ sở hữu bản quyền tương ứng.
-Thành phần bên thứ ba giữ giấy phép riêng. Đây là giấy phép cho phép xem và sử
-dụng mã nguồn có hạn chế thương mại, không phải giấy phép nguồn mở được OSI
-phê duyệt. Điều khoản đầy đủ bằng tiếng Anh tại [LICENSE](LICENSE) được áp dụng.
-
-**Control panel hosting gọn nhẹ, cài bằng 1 lệnh** cho VPS **Ubuntu 22.04/24.04** và **Debian 12/13**:
-website (HTML, PHP, Laravel, Node.js, Next.js, Go), database MariaDB/PostgreSQL, FTP/SFTP, quản lý file
-có trình soạn thảo code, cron, SSL Let's Encrypt, email (Postfix + Dovecot + DKIM) và Roundcube Webmail,
-sao lưu mã hóa lên Google Drive, thống kê tài nguyên. Phân cấp **Admin → Đại lý → Khách hàng** với gói
-giới hạn ổ đĩa / CPU / RAM, mỗi khách cách ly hoàn toàn.
+X-Panel được cấp phép theo [Apache License, Version 2.0](LICENSE). Cá nhân và tổ chức có thể sử dụng X-Panel cho mục đích thương mại theo các điều khoản của giấy phép. Xem [NOTICE](NOTICE) để biết thông tin ghi công. Các thư viện và thành phần bên thứ ba vẫn theo giấy phép tương ứng. Giấy phép này không cấp quyền sử dụng nhãn hiệu.
 
 ## 🚀 Cài đặt — 1 lệnh
 
