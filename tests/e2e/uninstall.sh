@@ -63,6 +63,8 @@ for p in /etc/nginx /etc/php /var/lib/mysql /var/lib/postgresql /home/ucust /hom
 done
 /root/rel/uninstall.sh </dev/null >/tmp/again.log 2>&1 && bad "ran on a server without X-Panel" || { grep -q "No X-Panel installation" /tmp/again.log && ok "refuses on a server without X-Panel" || bad "unexpected: $(tail -2 /tmp/again.log)"; }
 
+ss -ltn | grep -qE ':(25|80|443|465|587|993|3306) ' && bad "service ports still open: $(ss -ltnp | grep -E ':(25|80|443|465|587|993|3306) ' | head -3)" || ok "service ports closed"
+
 echo "### reinstall after a full purge"
 cd /root/rel && ADMIN_PASSWORD='Admin@123!' ./install.sh >/tmp/reinstall2.log 2>&1 && ok "reinstall finished" || { bad "reinstall failed"; tail -20 /tmp/reinstall2.log; }
 rm -f /tmp/admin

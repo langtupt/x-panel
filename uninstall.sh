@@ -241,6 +241,13 @@ if [ "$PURGE" = 1 ]; then
   pkgs=$( { dpkg-query -W -f='${binary:Package} ${db:Status-Abbrev}\n' 'nginx*' 'libnginx-mod-*' 'php*' 'mariadb-*' 'postgresql*' 'pure-ftpd*' 'postfix*' \
          'dovecot-*' 'opendkim*' 'opendmarc*' 'dbconfig-no-thanks' 'publicsuffix' 'fail2ban' 'clamav*' 'libclamav*' 'redis-server' 'redis-tools' 'memcached' \
          'python3-systemd' 'quota' 'nodejs' 'debsuryorg-archive-keyring' 2>/dev/null || true; } | awk '$2 ~ /^(ii|rc)/ {print $1}')
+  # Postfix stops itself with its own tools, which can fail; its master process
+  # then outlives the package and keeps the mail ports open. End what is left
+  # while systemd still knows the unit.
+  for u in $(systemctl list-units --all --plain --no-legend 'postfix*.service' 2>/dev/null | awk '{print $1}'); do
+    q systemctl stop "$u"
+    q systemctl kill --signal=SIGKILL "$u"
+  done
   # opendmarc's pre-removal script tries to drop a dbconfig database (and
   # fails, stopping dpkg) when it is purged together with MariaDB and
   # dbconfig-no-thanks; purged on its own first, it does not.
