@@ -38,6 +38,12 @@ func savedConfig() (agentproto.FirewallConfig, bool) {
 	return c, true
 }
 
+// Allowed reports whether the firewall's "always allow" list covers a.
+func Allowed(a netip.Addr) bool {
+	c, ok := savedConfig()
+	return ok && matchList(a, c.Allow) != ""
+}
+
 var jailListRe = regexp.MustCompile(`Jail list:\s*(.*)`)
 
 // fail2banJails lists the jails that currently hold a ban on ip.

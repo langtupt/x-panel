@@ -38,3 +38,16 @@ func TestParseCSV(t *testing.T) {
 		t.Fatalf("u1 = %+v", u)
 	}
 }
+
+func TestUserQuotaOn(t *testing.T) {
+	for out, want := range map[string]bool{
+		"group quota on / (/dev/sda1) is off\nuser quota on / (/dev/sda1) is on\n": true,
+		"group quota on / (/dev/sda1) is on\nuser quota on / (/dev/sda1) is off\n": false,
+		"user quota on /home (/dev/sdb1) is on (enforced)\n":                       true,
+		"quotaon: Cannot find mountpoint for device\n":                             false,
+	} {
+		if userQuotaOn(out) != want {
+			t.Errorf("%q: want %v", out, want)
+		}
+	}
+}

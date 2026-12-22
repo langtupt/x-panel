@@ -26,7 +26,25 @@ func HomeMount() (mount string, enabled bool) {
 		return "", false
 	}
 	defer f.Close()
-	return homeMount(f)
+	mount, enabled = homeMount(f)
+	return mount, enabled && kernelOn(mount)
+}
+
+// kernelOn asks the kernel: the mount option alone stays after a full
+// uninstall removed the quota file, until the next reboot.
+func kernelOn(mount string) bool {
+	// Exits 1 when a quota is on.
+	out, _ := run.Output(context.Background(), "quotaon", "-p", "-u", mount)
+	return userQuotaOn(out)
+}
+
+func userQuotaOn(out string) bool {
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, "user quota on ") && strings.Contains(l, " is on") {
+			return true
+		}
+	}
+	return false
 }
 
 func homeMount(r io.Reader) (mount string, enabled bool) {

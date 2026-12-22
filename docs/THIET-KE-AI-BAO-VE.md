@@ -1,6 +1,8 @@
 # Thiết kế: AI bảo vệ hệ thống
 
-Trạng thái: bản thiết kế, chưa có mã.
+Trạng thái: đã làm, xem [cách dùng](BAO-VE-AI.md). Khác với thiết kế: chưa có hành động "giới hạn SSH chỉ cho IP tin cậy", khóa riêng
+từng tài khoản FTP/mail/database (chỉ khóa cả tài khoản hosting), chặn cả dải mạng và theo dõi module kernel, cổng mở. Bằng chứng nằm
+trong hồ sơ sự cố của panel và `/var/lib/xpanel/guard/held/`. Nhóm C chỉ là lời khuyên bằng chữ, panel không thực hiện.
 
 Mục tiêu: một "người trực bảo mật" chạy 24/7 trên VPS. Tự phát hiện tấn công và xâm nhập, tự ngăn chặn, giữ bằng chứng,
 báo qua Telegram/Zalo, và viết báo cáo dễ hiểu cho quản trị viên.

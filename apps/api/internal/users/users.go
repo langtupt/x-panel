@@ -58,6 +58,7 @@ type User struct {
 const (
 	SuspendManual  = "manual"
 	SuspendExpired = "expired"
+	SuspendGuard   = "guard" // locked by the system guard, for a limited time
 )
 
 var (

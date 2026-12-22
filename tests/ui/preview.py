@@ -7,6 +7,15 @@ ROLE=sys.argv[1] if len(sys.argv)>1 else "admin"
 started=time.time();task=None;reboot_at=0
 names=[("php","PHP","runtime",["8.5","8.4","8.3"],["8.3"]),("composer","Composer","runtime",["2.10.3"],["2.10.3"]),("nodejs","Node.js","runtime",["26","24","22"],["24"]),("go","Go","runtime",["1.27.2"],[]),("mariadb","MariaDB","database",[],["10.11.14"]),("postgresql","PostgreSQL","database",["18","17","16"],["18"]),("phpmyadmin","phpMyAdmin","tool",["5.2.3"],["5.2.3"]),("adminer","Adminer","tool",["6.1.2"],["6.1.2"]),("redis","Redis","cache",["7.0.15"],[]),("memcached","Memcached","cache",["1.6.24"],[])]
 apps=[dict(id=i,name=n,category=c,available=v,installed=s,builtin=i=="mariadb",description={"php":"PHP-FPM chạy song song nhiều phiên bản. Chọn dòng PHP phù hợp cho website.","redis":"Cache dùng chung trên localhost, cài từ kho hệ điều hành."}.get(i,"Runtime, cơ sở dữ liệu và công cụ quản trị cho website."),source="Nguồn phát hành chính thức",checked_at="2026-10-19T09:00:00Z",version_labels={"8.5":"8.5 → 8.5.11"} if i=="php" else {}) for i,n,c,v,s in names]
+def guard(path):
+ t="2026-12-23T03:10:00Z"
+ rep=dict(type="Website bị cài mã đào coin",verdict="compromise",severity="high",confidence=.92,summary="Tài khoản shop bị tải lên một webshell và chạy chương trình đào coin. Tiến trình đã dừng, file đã cách ly.",entry_point="Plugin form liên hệ cho tải file PHP lên thư mục uploads",timeline=["03:02 tải lên wp-content/uploads/a.php","03:05 chạy /tmp/kworker"],recommendations=["Cập nhật hoặc gỡ plugin form liên hệ","Đổi mật khẩu quản trị WordPress và database"])
+ act=lambda i,k,target,status,by,strong,**kw:dict(dict(id=i,incident_id=2,kind=k,strong=strong,target=target,decided_by=by,status=status,reason="chương trình đào coin",result="",created_at=t,done_at=t,expires_at="2026-12-23T09:10:00Z",undoable=status=="done" and k!="kill_process"),**kw)
+ acts=[act(1,"kill_process",dict(pid=4211,user="shop"),"done","reflex",False,result="đã dừng 2 tiến trình: ./kworker -o pool.example.test:3333"),act(2,"block_egress",dict(user="shop"),"done","ai",True),act(3,"lock_account",dict(user="shop"),"proposed","ai",True)]
+ inc=[dict(id=2,subject="user:shop",kind="miner",severity="high",status="open",title="chương trình đào coin: ./kworker (tiến trình 4211 của shop)",events=2,report=rep,ai_state="done",ai_at=t,opened_at=t,updated_at=t,closed_at=None,pending=1),
+  dict(id=1,subject="ip:203.0.113.77",kind="web_scan",severity="low",status="closed",title="dò lỗ hổng website example.test (9 lần thử)",events=1,report=None,ai_state="",ai_at=None,opened_at=t,updated_at=t,closed_at=t,pending=0)]
+ if "/incidents/" in path:return dict(inc[0],actions=acts,event_list=[dict(seq=1,time=t,kind="miner",severity="high",key="k",detail=inc[0]["title"],evidence=dict(exe="/tmp/kworker (deleted)",cmd="./kworker -o pool.example.test:3333",parents="990 php-fpm: pool shop"))])
+ return dict(settings=dict(enabled=True,mode="approve",trusted=["203.0.113.10"],ai_enabled=True,provider="claude",model="claude-opus-5-6",daily_limit=30,keys_set=dict(claude=True,openai=False),models=dict(claude=["claude-opus-5-6","claude-sonnet-5-6","claude-haiku-5-5"],openai=["gpt-5","gpt-5-mini"])),status=dict(off=False,paused=False,baseline_at=t,last_check=t,sensor_errors=[]),incidents=inc,active=[acts[1]],proposed=[acts[2]],calls_today=3)
 class Handler(SimpleHTTPRequestHandler):
  def __init__(self,*args,**kw):super().__init__(*args,directory=str(ROOT),**kw)
  def log_message(self,*args):pass
@@ -37,6 +46,7 @@ class Handler(SimpleHTTPRequestHandler):
   if path=="/api/me/alerts":return self.send(dict(telegram=dict(enabled=True,token_set=True,chat_id="123456789"),zalo=dict(enabled=False,token_set=False,chat_id=""),events=["site","disk","ssl","backup","malware","security","expiry"]))
   if path=="/api/me/cloudflare":return self.send(dict(connected=True,zones=["example.test"]))
   if path.endswith("/dns"):return self.send([dict(type="A",name="example.test",value="203.0.113.10",action="conflict",current=["A 198.51.100.7"]),dict(type="A",name="www.example.test",value="203.0.113.10",action="create"),dict(type="A",name="shop.other.test",value="203.0.113.10",action="no_zone")])
+  if path.startswith("/api/guard"):return self.send(guard(path))
   if path=="/api/me/overview":return self.send(dict(package=None,quota_enabled=True,disk_used_mb=0))
   return self.send([])
  def do_PUT(self):
