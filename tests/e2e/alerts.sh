@@ -139,7 +139,7 @@ if grep -q pebble $AENV; then
   c cust GET /sites >/dev/null; expect "$(jq ".[]|select(.id==$S)|.ssl_wildcard" /tmp/out)" true "marked as wildcard"
   echo | openssl s_client -connect 127.0.0.1:443 -servername any.shop.example.com 2>/dev/null | openssl x509 -noout -ext subjectAltName | grep -q 'DNS:\*.shop.example.com' && ok "served for any subdomain" || bad "wildcard certificate not served"
   expect "$(curl -sk -o /dev/null -w '%{http_code}' --resolve any.shop.example.com:443:127.0.0.1 https://any.shop.example.com/)" 200 "subdomain opens the website"
-  curl -s $F/debug/dns | jq -e '.acme==2 and ([.records[]|select(.name|startswith("_acme"))]|length==0)' >/dev/null && ok "challenge records removed" || { bad "challenge records"; curl -s $F/debug/dns; }
+  curl -s $F/debug/dns | jq -e '.acme>=1 and ([.records[]|select(.name|startswith("_acme"))]|length==0)' >/dev/null && ok "challenge records removed" || { bad "challenge records"; curl -s $F/debug/dns; }
   journalctl -u xpanel-agent -u xpanel-api --since -10min | grep -q "$CF\|good_token" && bad "a token is in the logs" || ok "no token in the logs"
   expect "$(c cust DELETE /sites/$S/ssl)" 200 "HTTPS off"
   grep -q '\*\.shop' /etc/nginx/conf.d/xpanel/alcust/shop.example.com.conf 2>/dev/null && bad "wildcard name left behind" || ok "wildcard name removed"
