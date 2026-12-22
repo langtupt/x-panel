@@ -258,6 +258,10 @@ func (s *Syncer) syncVhosts(ctx context.Context, p agentproto.WebSyncParams, hom
 		}
 		v := vhostData{Username: p.Username, Domain: site.Domain, Root: root, Suspended: p.Suspended, Expired: p.Suspended && p.SuspendReason == "expired", OverBandwidth: p.OverBandwidth,
 			Names: strings.Join(append([]string{site.Domain}, site.Aliases...), " "), ACMERoot: ACMERoot, LogDir: LogDir}
+		if site.Wildcard {
+			// Other websites on a subdomain have exact names, which nginx prefers.
+			v.Names += " *." + site.Domain
+		}
 		if siteapp.Dynamic(site.AppType) {
 			v.Port = site.Port
 		}

@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { api, errMsg, genPassword, type Site } from "@/lib/api";
 import { ErrorBox, Modal } from "@/components/ui";
+import { CloudflareDNSDialog } from "@/components/cloudflare";
 import { OwnerSelect, useHostingAccounts } from "@/components/owner";
 import { useSession } from "../session";
 
@@ -638,6 +639,7 @@ function DomainView({
 }) {
   const [d, setD] = useState<Detail | null>(null);
   const [tab, setTab] = useState<Tab>("boxes");
+  const [cloudflare, setCloudflare] = useState(false);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [boxDialog, setBoxDialog] = useState<{ box: Mailbox | null } | null>(
@@ -983,6 +985,20 @@ function DomainView({
                 "Tạo các bản ghi sau tại nơi quản lý tên miền (Cloudflare, nhà đăng ký…). MX để nhận thư; SPF, DKIM, DMARC để thư gửi đi không vào spam.",
               )}
             </p>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => setCloudflare(true)}
+            >
+              {translate("Tạo tự động trên Cloudflare")}
+            </button>
+            {cloudflare && (
+              <CloudflareDNSDialog
+                title={translate("DNS Cloudflare của {0}", [d.domain])}
+                path={`/mail/domains/${id}/dns`}
+                onClose={() => setCloudflare(false)}
+              />
+            )}
             <div className="space-y-2">
               {d.dns.map((r) => (
                 <div key={r.type + r.name} className="rounded-xl border p-3">

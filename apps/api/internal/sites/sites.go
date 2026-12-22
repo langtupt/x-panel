@@ -38,6 +38,7 @@ type Site struct {
 	SSLExpiresAt *time.Time        `json:"ssl_expires_at"`
 	SSLType      string            `json:"ssl_type"` // letsencrypt | custom | selfsigned
 	SSLIssuer    string            `json:"ssl_issuer"`
+	SSLWildcard  bool              `json:"ssl_wildcard"` // also serves *.domain
 	DeployScript string            `json:"deploy_script"`
 	CreatedAt    time.Time         `json:"created_at"`
 }
@@ -52,12 +53,12 @@ func NewRepo(q db.Querier) *Repo       { return &Repo{q: q} }
 func (r *Repo) WithTx(tx pgx.Tx) *Repo { return &Repo{q: tx} }
 
 const selectCols = `SELECT s.id, s.user_id, u.username, s.domain, s.aliases, s.php_version, s.doc_root,
-	s.ssl_status, s.ssl_expires_at, s.created_at, s.app_type, s.runtime, COALESCE(s.app_port,0), s.env, s.ssl_type, s.ssl_issuer, s.php_config, s.deploy_script FROM sites s JOIN users u ON u.id = s.user_id`
+	s.ssl_status, s.ssl_expires_at, s.created_at, s.app_type, s.runtime, COALESCE(s.app_port,0), s.env, s.ssl_type, s.ssl_issuer, s.php_config, s.deploy_script, s.ssl_wildcard FROM sites s JOIN users u ON u.id = s.user_id`
 
 func scan(row pgx.Row) (*Site, error) {
 	var s Site
 	err := row.Scan(&s.ID, &s.UserID, &s.Username, &s.Domain, &s.Aliases, &s.PHPVersion, &s.DocRoot,
-		&s.SSLStatus, &s.SSLExpiresAt, &s.CreatedAt, &s.AppType, &s.Runtime, &s.Port, &s.Env, &s.SSLType, &s.SSLIssuer, &s.PHPConfig, &s.DeployScript)
+		&s.SSLStatus, &s.SSLExpiresAt, &s.CreatedAt, &s.AppType, &s.Runtime, &s.Port, &s.Env, &s.SSLType, &s.SSLIssuer, &s.PHPConfig, &s.DeployScript, &s.SSLWildcard)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -133,7 +134,8 @@ func (r *Repo) Update(ctx context.Context, s *Site) error {
 func (r *Repo) SetSSL(ctx context.Context, id int64, st SSLStatus, expires *time.Time) error {
 	_, err := r.q.Exec(ctx, `UPDATE sites SET ssl_status=$2, ssl_expires_at=$3,
 		ssl_type = CASE WHEN $2 = 'none' THEN '' ELSE ssl_type END,
-		ssl_issuer = CASE WHEN $2 = 'none' THEN '' ELSE ssl_issuer END, updated_at=now() WHERE id=$1`, id, st, expires)
+		ssl_issuer = CASE WHEN $2 = 'none' THEN '' ELSE ssl_issuer END,
+		ssl_wildcard = ssl_wildcard AND $2 <> 'none', updated_at=now() WHERE id=$1`, id, st, expires)
 	return err
 }
 
@@ -148,9 +150,9 @@ func (r *Repo) ExpiringSSL(ctx context.Context, before time.Time) ([]Site, error
 }
 
 // SetCertificate records an installed certificate and switches the site to HTTPS.
-func (r *Repo) SetCertificate(ctx context.Context, id int64, typ, issuer string, expires time.Time) error {
+func (r *Repo) SetCertificate(ctx context.Context, id int64, typ, issuer string, expires time.Time, wildcard bool) error {
 	_, err := r.q.Exec(ctx, `UPDATE sites SET ssl_status='active', ssl_type=$2, ssl_issuer=$3, ssl_expires_at=$4,
-		updated_at=now() WHERE id=$1`, id, typ, issuer, expires)
+		ssl_wildcard=$5, updated_at=now() WHERE id=$1`, id, typ, issuer, expires, wildcard)
 	return err
 }
 

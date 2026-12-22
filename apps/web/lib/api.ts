@@ -227,6 +227,7 @@ export interface Site {
   ssl_expires_at: string | null;
   ssl_type: "" | "letsencrypt" | "custom" | "selfsigned";
   ssl_issuer: string;
+  ssl_wildcard: boolean;
   created_at: string;
 }
 

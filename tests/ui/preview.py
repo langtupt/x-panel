@@ -1,8 +1,9 @@
 """Local UI fixture server. No connection to VPS; all mutations are simulated."""
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
-import json,time,math
+import json,time,math,sys
 ROOT=Path(__file__).resolve().parents[2]/"apps/web/out"
+ROLE=sys.argv[1] if len(sys.argv)>1 else "admin"
 started=time.time();task=None;reboot_at=0
 names=[("php","PHP","runtime",["8.5","8.4","8.3"],["8.3"]),("composer","Composer","runtime",["2.10.3"],["2.10.3"]),("nodejs","Node.js","runtime",["26","24","22"],["24"]),("go","Go","runtime",["1.27.2"],[]),("mariadb","MariaDB","database",[],["10.11.14"]),("postgresql","PostgreSQL","database",["18","17","16"],["18"]),("phpmyadmin","phpMyAdmin","tool",["5.2.3"],["5.2.3"]),("adminer","Adminer","tool",["6.1.2"],["6.1.2"]),("redis","Redis","cache",["7.0.15"],[]),("memcached","Memcached","cache",["1.6.24"],[])]
 apps=[dict(id=i,name=n,category=c,available=v,installed=s,builtin=i=="mariadb",description={"php":"PHP-FPM chạy song song nhiều phiên bản. Chọn dòng PHP phù hợp cho website.","redis":"Cache dùng chung trên localhost, cài từ kho hệ điều hành."}.get(i,"Runtime, cơ sở dữ liệu và công cụ quản trị cho website."),source="Nguồn phát hành chính thức",checked_at="2026-10-19T09:00:00Z",version_labels={"8.5":"8.5 → 8.5.11"} if i=="php" else {}) for i,n,c,v,s in names]
@@ -15,7 +16,7 @@ class Handler(SimpleHTTPRequestHandler):
   global task
   path=self.path.split("?")[0]
   if not path.startswith("/api/"):return super().do_GET()
-  if path=="/api/me":return self.send(dict(id=1,username="admin",role="admin",email="admin@example.test",impersonator=None,status="active",totp_enabled=False))
+  if path=="/api/me":return self.send(dict(id=1,username="demo" if ROLE=="user" else "admin",role=ROLE,email="admin@example.test",impersonator=None,status="active",totp_enabled=False))
   if path=="/api/apps":return self.send(dict(apps=apps))
   if path=="/api/system/info":return self.send(dict(ip_addresses=["203.0.113.10","2001:db8::10"],hostname="xpanel-server",os_name="Ubuntu 24.04 LTS",kernel="6.8.0-147-generic",cpu_count=4,cpu_percent=12+math.sin(time.time())*3,cpu_model="Intel Xeon Processor",architecture="amd64",boot_id="new" if reboot_at and time.time()-reboot_at>8 else "preview",uptime_sec=92342,load=[.12,.18,.09],mem_total_mb=4096,mem_used_mb=1536,swap_total_mb=2048,swap_used_mb=80,disk_total_mb=80000,disk_used_mb=19000,disk_available_mb=57000,network_rx_bytes=2134119823+int((time.time()-started)*120000),network_tx_bytes=5134119823+int((time.time()-started)*45000),quota_enabled=True,quota_mount="/"))
   if path.startswith("/api/tasks"):
@@ -33,6 +34,9 @@ class Handler(SimpleHTTPRequestHandler):
   if path=="/api/users":return self.send(dict(users=[],quota_enabled=True))
   if path=="/api/phpmyadmin":return self.send(dict(installed=True,php_version="8.3"))
   if path=="/api/files":return self.send(dict(entries=[],cwd="/"))
+  if path=="/api/me/alerts":return self.send(dict(telegram=dict(enabled=True,token_set=True,chat_id="123456789"),zalo=dict(enabled=False,token_set=False,chat_id=""),events=["site","disk","ssl","backup","malware","security","expiry"]))
+  if path=="/api/me/cloudflare":return self.send(dict(connected=True,zones=["example.test"]))
+  if path.endswith("/dns"):return self.send([dict(type="A",name="example.test",value="203.0.113.10",action="conflict",current=["A 198.51.100.7"]),dict(type="A",name="www.example.test",value="203.0.113.10",action="create"),dict(type="A",name="shop.other.test",value="203.0.113.10",action="no_zone")])
   if path=="/api/me/overview":return self.send(dict(package=None,quota_enabled=True,disk_used_mb=0))
   return self.send([])
  def do_PUT(self):

@@ -84,12 +84,13 @@ func (s *Server) handleIssueSSL(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	t, err := s.accounts.IssueSSL(r.Context(), currentUser(r), id)
+	wildcard := r.URL.Query().Get("wildcard") == "1"
+	t, err := s.accounts.IssueSSL(r.Context(), currentUser(r), id, wildcard)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.auditSite(r, "site.ssl_issue", &sites.Site{ID: id, Domain: t.Target}, nil)
+	s.auditSite(r, "site.ssl_issue", &sites.Site{ID: id, Domain: t.Target}, map[string]any{"wildcard": wildcard})
 	writeJSON(w, http.StatusAccepted, t)
 }
 

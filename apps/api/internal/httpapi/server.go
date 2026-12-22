@@ -75,6 +75,7 @@ func (s *Server) Background(ctx context.Context) {
 	go s.accounts.InitFirewall(ctx)
 	go s.accounts.RunAutoUpdate(ctx)
 	go s.accounts.RunExpiry(ctx)
+	go s.accounts.RunAlerts(ctx)
 }
 
 func (s *Server) Handler() http.Handler {
@@ -158,6 +159,17 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/malware/findings/{id}/{action}", s.handleFindingAction)
 			r.Get("/notifications", s.handleNotifications)
 			r.Post("/notifications/read", s.handleNotificationsRead)
+			r.Get("/me/alerts", s.handleAlertSettings)
+			r.Put("/me/alerts", s.handleSaveAlertSettings)
+			r.Post("/me/alerts/test", s.handleTestAlert)
+			r.Post("/me/alerts/chats", s.handleAlertChats)
+			r.Get("/me/cloudflare", s.handleCloudflare)
+			r.Put("/me/cloudflare", s.handleConnectCloudflare)
+			r.Delete("/me/cloudflare", s.handleDisconnectCloudflare)
+			r.Get("/sites/{id}/dns", s.handleSiteDNSPlan)
+			r.Post("/sites/{id}/dns", s.handleSiteDNSApply)
+			r.Get("/mail/domains/{id}/dns", s.handleMailDNSPlan)
+			r.Post("/mail/domains/{id}/dns", s.handleMailDNSApply)
 			r.Get("/backups/settings", s.handleBackupSettings)
 			r.Put("/backups/settings", s.handleSaveBackupSettings)
 			r.Post("/backups/drive", s.handleConnectDrive)

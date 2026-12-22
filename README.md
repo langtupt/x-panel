@@ -98,6 +98,8 @@ Notes:
 | Email | Postfix, Dovecot, DKIM and Roundcube webmail |
 | Backups | Encrypted backups to each account's Google Drive; restore or recreate an account on another server. Database and supported mailbox passwords are retained; FTP passwords must be reset — see [docs/SAO-LUU.md](docs/SAO-LUU.md) |
 | Security | Malware rules, optional ClamAV, quarantine and opt-in OpenAI analysis/cleaning with the account's own API key; nftables, nginx limits, fail2ban, login lockout and alerts — see [docs/BAO-MAT.md](docs/BAO-MAT.md) |
+| Alerts | Telegram and Zalo Bot messages for website outages, full disks, expiring certificates, failed backups and malware — see [docs/CANH-BAO-CLOUDFLARE.md](docs/CANH-BAO-CLOUDFLARE.md) |
+| Cloudflare | Each account connects its own API token to create website and mail DNS records and issue auto-renewing wildcard certificates |
 | Operations | Cron jobs, task logs, server metrics and administrator-controlled reboot |
 | Languages | Vietnamese and English with flag selectors |
 

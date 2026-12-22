@@ -280,7 +280,10 @@ Lưu ý: cron và phiên SFTP chưa nằm trong slice này.
 | PUT/DELETE | `/api/packages/{id}` | chủ sở hữu gói |
 | GET/POST | `/api/sites` | admin (tất cả), reseller (site của khách), user (site của mình) |
 | PUT/DELETE | `/api/sites/{id}` | chủ site hoặc tài khoản quản lý |
-| POST/DELETE | `/api/sites/{id}/ssl` | chủ site hoặc tài khoản quản lý (POST tạo tác vụ) |
+| POST/DELETE | `/api/sites/{id}/ssl` | chủ site hoặc tài khoản quản lý (POST tạo tác vụ; `?wildcard=1` cấp wildcard) |
+| GET/POST | `/api/sites/{id}/dns`, `/api/mail/domains/{id}/dns` | như trên: so sánh / tạo bản ghi trên Cloudflare |
+| GET/PUT | `/api/me/alerts`; POST `/api/me/alerts/test`, `/api/me/alerts/chats` | đã đăng nhập (không ghi khi đang đăng nhập thay) |
+| GET/PUT/DELETE | `/api/me/cloudflare` | tài khoản hosting |
 | GET/POST | `/api/databases` | admin (tất cả), reseller (của khách), user (của mình) |
 | PATCH | `/api/databases/{id}/password` | chủ database hoặc tài khoản quản lý |
 | DELETE | `/api/databases/{id}` | chủ database hoặc tài khoản quản lý |
@@ -347,6 +350,15 @@ Trang Email hiện mức đã dùng của từng hộp thư.
   danh sách IP luôn cho phép hoặc luôn chặn; xem và gỡ chặn ngay trên panel.
 
 Chi tiết: **[docs/BAO-MAT.md](docs/BAO-MAT.md)**
+
+## Cảnh báo Telegram, Zalo và Cloudflare
+
+- **Cảnh báo** qua bot Telegram và Zalo của chính tài khoản: website lỗi, sắp đầy ổ đĩa, SSL sắp hết hạn, sao lưu thất bại,
+  mã độc. Báo cả khi sự cố đã hết; admin và đại lý nhận cảnh báo của các tài khoản mình tạo.
+- **Cloudflare**: mỗi tài khoản kết nối API token của mình để tự tạo bản ghi DNS cho website và email, và cấp chứng chỉ
+  wildcard tự gia hạn. Bản ghi đang có chỉ bị thay khi bạn xác nhận.
+
+Chi tiết: **[docs/CANH-BAO-CLOUDFLARE.md](docs/CANH-BAO-CLOUDFLARE.md)**
 
 ## Phiên bản và cập nhật
 

@@ -16,7 +16,7 @@ export MSYS_NO_PATHCONV=1
 NAME="xpanel-e2e-$DISTRO"
 IMG="xpanel-e2e-sysd-$DISTRO"
 
-# Fake Google Drive for backup.sh.
+# Fake Google Drive, bots and Cloudflare for backup.sh and alerts.sh.
 (cd "$ROOT" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o "$(hostpath "$HERE")/fakedrive/fakedrive" ./tests/e2e/fakedrive)
 docker build -q -t "$IMG" -f "$(hostpath "$HERE")/Dockerfile.$DISTRO" "$(hostpath "$HERE")" >/dev/null
 docker network create xpanel-e2e >/dev/null 2>&1 || true
@@ -41,7 +41,7 @@ apt-get install -y -q jq >/dev/null 2>&1'
 
 # Read a stable snapshot even if a developer edits the mounted test sources.
 docker exec "$NAME" cp -a /e2e /root/e2e
-for t in ${TESTS:-web db ftp-files-pma files auth-cron limits applications isolation ssl mail backup stats limits2 malware firewall security}; do
+for t in ${TESTS:-web db ftp-files-pma files auth-cron limits applications isolation ssl mail backup stats limits2 malware alerts firewall security}; do
   echo "======== $t"
   if docker exec "$NAME" bash "/root/e2e/$t.sh"; then
     echo "SUITE PASS: $t"
