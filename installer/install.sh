@@ -246,7 +246,18 @@ fi
 install -m 0644 "$SRC/deploy/systemd/xpanel-agent.service" "$SRC/deploy/systemd/xpanel-api.service" /etc/systemd/system/
 systemctl daemon-reload
 
-run_api() { runuser -u xpanel -- env $(grep -v '^#' "$ENV_FILE" | xargs) "$PREFIX/bin/xpanel-api" "$@"; }
+# The settings (session signing key) and passwords go through the environment:
+# command lines are visible to every process on the server.
+run_api() {
+  (
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in
+        [A-Za-z_]*=*) v="${line#*=}"; v="${v%\"}"; export "${line%%=*}=${v#\"}" ;;
+      esac
+    done <"$ENV_FILE"
+    exec runuser -u xpanel -- "$PREFIX/bin/xpanel-api" "$@"
+  )
+}
 run_api migrate
 
 # ADMIN_PASSWORD=... ./install.sh sets the admin password (on first install
@@ -257,9 +268,9 @@ if [ -n "$ADMIN_PASS" ] && [ "${#ADMIN_PASS}" -lt 10 ]; then
 fi
 if [ "$FIRST_INSTALL" = 1 ]; then
   [ -n "$ADMIN_PASS" ] || ADMIN_PASS="$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 16)"
-  run_api create-admin -username admin -password "$ADMIN_PASS"
+  XPANEL_NEW_PASSWORD="$ADMIN_PASS" run_api create-admin -username admin
 elif [ -n "$ADMIN_PASS" ]; then
-  run_api reset-password -username admin -password "$ADMIN_PASS"
+  XPANEL_NEW_PASSWORD="$ADMIN_PASS" run_api reset-password -username admin
 fi
 # The password is only shown on screen, never stored in a file (older
 # versions kept /root/xpanel-admin.txt).

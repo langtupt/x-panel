@@ -5,6 +5,9 @@
 //	xpanel-api migrate                     apply database migrations
 //	xpanel-api create-admin -username u -password p [-email e]
 //	xpanel-api reset-password -username u -password p
+//
+// Without -password both read XPANEL_NEW_PASSWORD: arguments are visible to
+// every process on the machine, the environment is not.
 package main
 
 import (
@@ -71,6 +74,9 @@ func run(cmd string, args []string, log *slog.Logger) error {
 		if err := fs.Parse(args); err != nil {
 			return err
 		}
+		if *password == "" {
+			*password = os.Getenv("XPANEL_NEW_PASSWORD")
+		}
 		if _, err := db.Migrate(ctx, pool); err != nil {
 			return err
 		}
@@ -94,6 +100,9 @@ func run(cmd string, args []string, log *slog.Logger) error {
 		password := fs.String("password", "", "new password (min 10 chars)")
 		if err := fs.Parse(args); err != nil {
 			return err
+		}
+		if *password == "" {
+			*password = os.Getenv("XPANEL_NEW_PASSWORD")
 		}
 		if len(*password) < users.MinPasswordLen {
 			return fmt.Errorf("password must be at least %d characters", users.MinPasswordLen)

@@ -42,6 +42,14 @@ func (s *Service) FileOp(ctx context.Context, actor *users.User, userID *int64, 
 	if err != nil {
 		return nil, err
 	}
+	switch req.Op {
+	case "extract", "compress", "copy":
+		// Closing the browser tab must not stop these half way; the agent
+		// bounds how long and how many of them run.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 65*time.Minute)
+		defer cancel()
+	}
 	var res agentproto.FSResult
 	if err := s.agent.Call(ctx, agentproto.ActionFSOp, agentproto.FSOpParams{Owner: owner.Username, Request: req}, &res); err != nil {
 		return nil, apperr.Invalid("%s", strings.TrimPrefix(err.Error(), "agent: "))

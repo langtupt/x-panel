@@ -39,6 +39,9 @@ type Service struct {
 	secret  []byte
 	box     secretBox
 	limiter *failLimiter
+	// Per signed-in user, for the forms that ask for the password again: a
+	// stolen session must not be a way to guess it without limit.
+	confirm *failLimiter
 	// Per account, so guessing from many addresses is limited too. Higher
 	// than the per-IP limit: the owner keeps a margin to log in meanwhile.
 	accountLimiter *failLimiter
@@ -49,7 +52,7 @@ type Service struct {
 
 func NewService(pool *pgxpool.Pool, repo *users.Repo, secret []byte) *Service {
 	return &Service{pool: pool, users: repo, secret: secret, box: newSecretBox(secret),
-		limiter: newFailLimiter(10, 15*time.Minute), accountLimiter: newFailLimiter(10, 15*time.Minute), usedCodes: map[string]time.Time{}}
+		limiter: newFailLimiter(10, 15*time.Minute), confirm: newFailLimiter(10, 15*time.Minute), accountLimiter: newFailLimiter(10, 15*time.Minute), usedCodes: map[string]time.Time{}}
 }
 
 func (s *Service) Secret() []byte { return s.secret }
@@ -113,13 +116,7 @@ func (s *Service) EnableTOTP(ctx context.Context, u *users.User, secret, code st
 
 // DisableTOTP requires the password and a current code.
 func (s *Service) DisableTOTP(ctx context.Context, u *users.User, password, code string) error {
-	if !CheckPassword(u.PasswordHash, password) {
-		return ErrInvalidCredentials
-	}
-	if err := s.checkTOTP(u, code); err != nil {
-		if errors.Is(err, ErrTOTPRequired) {
-			return ErrTOTPInvalid
-		}
+	if err := s.confirmBoth(u, password, code); err != nil {
 		return err
 	}
 	if err := s.users.SetTOTP(ctx, u.ID, nil); err != nil {

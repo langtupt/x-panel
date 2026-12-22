@@ -73,6 +73,15 @@ func (s *Service) syncWeb(ctx context.Context, tx pgx.Tx, owner *users.User) ([]
 	if err != nil {
 		return nil, err
 	}
+	// owner was often loaded before the account lock (a certificate request
+	// takes minutes): use the current state, or an account suspended in the
+	// meantime would be switched back on. The row of a deleted account is gone.
+	cur, err := s.users.WithTx(tx).ByID(ctx, owner.ID)
+	if err == nil {
+		owner = cur
+	} else if !errors.Is(err, users.ErrNotFound) {
+		return nil, err
+	}
 	p := agentproto.WebSyncParams{Username: owner.Username, Suspended: owner.Status == users.StatusSuspended,
 		Sites: []agentproto.WebSite{}}
 	if p.Suspended {
@@ -236,6 +245,9 @@ func (s *Service) CreateSite(ctx context.Context, actor *users.User, in SiteInpu
 	if err := s.checkNotPanelDomain(ctx, append([]string{domain}, aliases...)); err != nil {
 		return nil, err
 	}
+	if err := s.checkClaim(ctx, tx, actor, owner, append([]string{domain}, aliases...)); err != nil {
+		return nil, err
+	}
 	if taken, err := sr.NameTaken(ctx, append([]string{domain}, aliases...), 0); err != nil {
 		return nil, err
 	} else if taken != "" {
@@ -304,6 +316,10 @@ func (s *Service) UpdateSite(ctx context.Context, actor *users.User, id int64, i
 		return nil, err
 	}
 	if err := s.checkNotPanelDomain(ctx, aliases); err != nil {
+		return nil, err
+	}
+	added := slices.DeleteFunc(slices.Clone(aliases), func(a string) bool { return slices.Contains(cur.Aliases, a) })
+	if err := s.checkClaim(ctx, tx, actor, owner, added); err != nil {
 		return nil, err
 	}
 	if taken, err := sr.NameTaken(ctx, aliases, id); err != nil {
@@ -453,6 +469,9 @@ func (s *Service) runSSLIssue(ctx context.Context, t *tasks.Task, logf func(stri
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := s.users.WithTx(tx).LockForUpdate(ctx, owner.ID); err != nil {
+		return err
+	}
 	if err := s.sites.WithTx(tx).SetCertificate(ctx, site.ID, "letsencrypt", "Let's Encrypt", res.ExpiresAt); err != nil {
 		return err
 	}

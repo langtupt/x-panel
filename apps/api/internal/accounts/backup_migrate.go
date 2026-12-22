@@ -106,8 +106,9 @@ type backupManifest struct {
 }
 
 // Only bcrypt hashes as hashMailPassword makes them reach the Dovecot
-// passwd-file; the manifest is data the account itself could have crafted.
-var mailHashRe = regexp.MustCompile(`^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$`)
+// passwd-file; the manifest is data the account itself could have crafted (a
+// cost of 31 would keep the mail server busy for hours on every login).
+var mailHashRe = regexp.MustCompile(`^\$2[aby]\$(0[4-9]|1[0-2])\$[./A-Za-z0-9]{53}$`)
 
 func randomSecret() string {
 	b := make([]byte, 15)

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/signal"
 	"strconv"
 	"syscall"
 
@@ -62,10 +63,18 @@ func helper(args []string) error {
 	if err := json.Unmarshal(line, &req); err != nil {
 		return fmt.Errorf("bad request: %w", err)
 	}
+	if isLong(req.Op) || req.Op == "upload" {
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, syscall.SIGTERM)
+		go func() {
+			<-sig
+			stopped.Store(true)
+		}()
+	}
 	out := bufio.NewWriterSize(os.Stdout, 64<<10)
 	res, err := dispatch(req, in, out)
 	if err != nil {
-		return err
+		return friendly(err)
 	}
 	if res != nil {
 		if err := json.NewEncoder(out).Encode(res); err != nil {

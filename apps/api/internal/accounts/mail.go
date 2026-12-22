@@ -231,6 +231,9 @@ func (s *Service) CreateMailDomain(ctx context.Context, actor *users.User, in Ma
 	// other accounts' websites send to it: an account claiming gmail.com (or
 	// another customer's domain) would receive all of that. Only the
 	// administrator may host mail for a domain no website of the account uses.
+	if err := s.checkClaim(ctx, tx, actor, owner, []string{domain}); err != nil {
+		return nil, err
+	}
 	if actor.Role != users.RoleAdmin {
 		if owned, err := r.SiteOwnedBy(ctx, domain, owner.ID); err != nil {
 			return nil, err

@@ -1022,5 +1022,7 @@
   "Kiểm tra": "Check",
   "Gỡ chặn ở mọi nơi": "Unblock everywhere",
   "Mục “Luôn chặn” không gỡ được bằng nút Gỡ chặn: xóa {0} ở tab Danh sách IP rồi Lưu và áp dụng.": "An “Always block” entry is not lifted by Unblock: remove {0} in the IP lists tab, then Save and apply.",
-  "Tấn công DDoS băng thông lớn phải được chặn ở nhà cung cấp VPS; tường lửa trên máy chủ chỉ giảm tải các đợt flood nhỏ và tấn công tầng ứng dụng.": "Large bandwidth DDoS must be stopped at the VPS provider; the server firewall only absorbs small floods and application-level attacks."
+  "Tấn công DDoS băng thông lớn phải được chặn ở nhà cung cấp VPS; tường lửa trên máy chủ chỉ giảm tải các đợt flood nhỏ và tấn công tầng ứng dụng.": "Large bandwidth DDoS must be stopped at the VPS provider; the server firewall only absorbs small floods and application-level attacks.",
+  "(bỏ qua {0} liên kết hoặc file đặc biệt)": "({0} links or special files skipped)",
+  "Không tải lên trực tiếp được thư mục {0}: hãy nén thành .zip, tải lên rồi bấm Giải nén.": "Folder {0} cannot be uploaded directly: compress it to a .zip, upload that and press Extract."
 }

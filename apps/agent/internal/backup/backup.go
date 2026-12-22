@@ -593,10 +593,32 @@ func importDB(ctx context.Context, u *user.User, d agentproto.BackupDB, r io.Rea
 		if d.User == "" {
 			return errors.New("missing database owner")
 		}
-		cmd = exec.CommandContext(ctx, "runuser", "-u", u.Username, "--", "psql", "-h", "127.0.0.1", "-p", strconv.Itoa(apps.PGPort),
+		// Unlike the mariadb client, psql always obeys "\!" in its input, so a
+		// dump can start programs. Keep them inside the account's CPU/RAM
+		// limits and end them with the restore.
+		env, err := os.CreateTemp("/run", "xpanel-restore-*.env") // root only: not in argv
+		if err != nil {
+			return err
+		}
+		defer os.Remove(env.Name())
+		_, werr := env.WriteString("PGPASSWORD=" + password + "\n")
+		if err := errors.Join(werr, env.Close()); err != nil {
+			return err
+		}
+		unit := "xpanel-restore-" + strings.TrimPrefix(login, "xp_restore_")
+		defer func() {
+			if ctx.Err() != nil { // killing systemd-run alone leaves the unit running
+				_ = run.Cmd(context.WithoutCancel(ctx), "systemctl", "stop", unit+".service")
+			}
+		}()
+		cmd = exec.CommandContext(ctx, "systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--unit="+unit,
+			"--uid="+u.Username, "--gid="+u.Username, "--slice=xpanel-"+u.Username+".slice", "--working-directory=/",
+			"--property=RuntimeMaxSec=6h", "--property=NoNewPrivileges=yes", "--property=ProtectSystem=strict",
+			"--property=ProtectHome=yes", "--property=PrivateTmp=yes", "--property=ProtectProc=invisible",
+			"--property=EnvironmentFile="+env.Name(), "--setenv=LANG=C.UTF-8",
+			"/usr/bin/psql", "-h", "127.0.0.1", "-p", strconv.Itoa(apps.PGPort),
 			"-U", login, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", d.Name)
 		stdin = io.MultiReader(strings.NewReader(`SET ROLE "`+d.User+`";`+"\n"), r)
-		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=" + u.HomeDir, "PGPASSWORD=" + password, "LANG=C.UTF-8"}
 	} else {
 		cmd = exec.CommandContext(ctx, "runuser", "-u", u.Username, "--", "mariadb", "--no-defaults", "--protocol=TCP", "--host=127.0.0.1", "--user="+login, "--batch", "--binary-mode", "--local-infile=0", "--database="+d.Name)
 		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=" + u.HomeDir, "MYSQL_PWD=" + password, "LANG=C.UTF-8"}

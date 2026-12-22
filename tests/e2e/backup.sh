@@ -30,6 +30,9 @@ systemctl restart xpanel-agent xpanel-api; sleep 3
 c admin POST /auth/login '{"username":"admin","password":"Admin@123!"}' >/dev/null
 . "$(dirname "$0")/lib.sh"; xp_cleanup_on_exit "bkcust bkother"
 
+# Rows of a former run outlive its accounts (for account moves), but fakedrive
+# counts its file ids from 1 again.
+(cd /tmp && runuser -u postgres -- psql -d xpanel -qc "DELETE FROM backups WHERE username IN ('bkcust','bkother')")
 c admin POST /users '{"username":"bkcust","password":"Client12345","role":"user"}' >/dev/null; U=$(jq .id /tmp/out)
 c admin POST /users '{"username":"bkother","password":"Client12345","role":"user"}' >/dev/null; O=$(jq .id /tmp/out)
 c cust POST /auth/login '{"username":"bkcust","password":"Client12345"}' >/dev/null
@@ -51,7 +54,7 @@ cd /tmp && runuser -u postgres -- psql -d xpanel -tAc "SELECT refresh_token, pas
 grep -qE 'refresh-1|correct horse|(^|[|])secret([|]|$)' /tmp/sealed && bad "secrets stored in clear" || ok "secrets stored encrypted"
 
 echo "### data to protect"
-c admin POST /sites "{\"user_id\":$U,\"domain\":\"bk.example.com\",\"aliases\":[],\"app_type\":\"html\",\"doc_root\":\"\"}" >/dev/null
+c admin POST /sites "{\"user_id\":$U,\"domain\":\"bk.example.com\",\"aliases\":[\"bkmail.example.com\"],\"app_type\":\"html\",\"doc_root\":\"\"}" >/dev/null
 W=/home/bkcust/www/bk.example.com
 runuser -u bkcust -- sh -c "echo 'precious-content-42' > $W/precious.txt; mkdir -p $W/sub; echo nested > $W/sub/n.txt; ln -s /etc/shadow $W/leak"
 expect "$(c admin POST /databases "{\"user_id\":$U,\"name\":\"shop\",\"password\":\"Db-Pass_12345!\",\"engine\":\"mariadb\"}")" 201 "database bkcust_shop"
@@ -128,7 +131,9 @@ expect "$(task)" done "restore task"
 c cust GET /sites >/dev/null; expect "$(jq -r '[.[] | select(.domain == "bk.example.com")] | length' /tmp/out)" 1 "website recreated"
 [ "$(cat $W/precious.txt 2>/dev/null)" = precious-content-42 ] && ok "files back" || bad "files missing after move"
 expect "$(mariadb -N bkcust_shop -e 'SELECT group_concat(v ORDER BY id) FROM t' 2>&1)" "row-one,row-two" "database recreated with its data"
-expect "$(MYSQL_PWD='Db-Pass_12345!' mariadb -N --protocol=TCP -h 127.0.0.1 -u bkcust_shop bkcust_shop -e 'SELECT count(*) FROM t' 2>&1)" 2 "database user keeps its old password"
+# MariaDB 11.8 clients print a warning about MYSQL_PWD logins without TLS checks.
+expect "$(MYSQL_PWD='Db-Pass_12345!' mariadb -N --protocol=TCP -h 127.0.0.1 -u bkcust_shop bkcust_shop -e 'SELECT count(*) FROM t' 2>/dev/null)" 2 "database user keeps its old password"
+MYSQL_PWD='Wrong-Pass_12345!' mariadb -N --protocol=TCP -h 127.0.0.1 -u bkcust_shop bkcust_shop -e 'SELECT 1' >/dev/null 2>&1 && bad "any password works" || ok "a wrong database password is refused"
 c cust GET /cron >/dev/null; jq -e '[.[] | select(.command == "echo nightly")] | length == 1' /tmp/out >/dev/null && ok "cron job recreated" || bad "cron job missing"
 if [ $MAIL = 1 ]; then
   n=$(curl -sk "imaps://127.0.0.1/" -u info@bkmail.example.com:MailPass12345 -X 'STATUS INBOX (MESSAGES)' | grep -o 'MESSAGES [0-9]*' | awk '{print $2}')
