@@ -1,8 +1,6 @@
 package files
 
 import (
-	"archive/tar"
-	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
@@ -69,6 +67,8 @@ func copyAll(paths []string, destDir string) error {
 		}
 		dst := freeName(path.Join(destDir, path.Base(src)))
 		if err := copyTree(src, dst); err != nil {
+			// dst is a name nobody used: never leave half a copy there.
+			_ = os.RemoveAll(dst)
 			return err
 		}
 	}
@@ -128,82 +128,9 @@ func copyFile(src, dst string, mode fs.FileMode) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
+	if _, err := io.Copy(out, stoppable{in}); err != nil {
 		out.Close()
 		return err
 	}
 	return out.Close()
-}
-
-// compressTarGz packs paths into a .tar.gz (symlinks kept as links).
-func compressTarGz(paths []string, dest string) error {
-	f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return err
-	}
-	gz := gzip.NewWriter(f)
-	tw := tar.NewWriter(gz)
-	fail := func(err error) error {
-		tw.Close()
-		gz.Close()
-		f.Close()
-		os.Remove(dest)
-		return err
-	}
-	for _, raw := range paths {
-		src := clean(raw)
-		base := path.Dir(src)
-		err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if p == dest {
-				return nil
-			}
-			info, err := d.Info()
-			if err != nil {
-				return err
-			}
-			link := ""
-			if d.Type()&fs.ModeSymlink != 0 {
-				if link, err = os.Readlink(p); err != nil {
-					return err
-				}
-			} else if !d.IsDir() && !d.Type().IsRegular() {
-				return nil
-			}
-			hdr, err := tar.FileInfoHeader(info, link)
-			if err != nil {
-				return err
-			}
-			hdr.Name = strings.TrimPrefix(strings.TrimPrefix(p, base), "/")
-			if d.IsDir() {
-				hdr.Name += "/"
-			}
-			hdr.Uname, hdr.Gname = "", ""
-			if err := tw.WriteHeader(hdr); err != nil {
-				return err
-			}
-			if d.Type().IsRegular() {
-				in, err := os.Open(p)
-				if err != nil {
-					return err
-				}
-				defer in.Close()
-				_, err = io.Copy(tw, in)
-				return err
-			}
-			return nil
-		})
-		if err != nil {
-			return fail(err)
-		}
-	}
-	if err := tw.Close(); err != nil {
-		return fail(err)
-	}
-	if err := gz.Close(); err != nil {
-		return fail(err)
-	}
-	return f.Close()
 }

@@ -268,14 +268,16 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// timeoutExceptTransfers bounds request time, except file uploads/downloads
-// which may legitimately stream for a long time.
+// timeoutExceptTransfers bounds request time, except file transfers and file
+// manager operations (unpacking or copying a website), which may legitimately
+// take long; the agent bounds the latter.
 func timeoutExceptTransfers(d time.Duration) func(http.Handler) http.Handler {
 	timeout := middleware.Timeout(d)
 	return func(next http.Handler) http.Handler {
 		limited := timeout(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/api/files/upload" || r.URL.Path == "/api/files/download" {
+			switch r.URL.Path {
+			case "/api/files/upload", "/api/files/download", "/api/files/op":
 				next.ServeHTTP(w, r)
 				return
 			}

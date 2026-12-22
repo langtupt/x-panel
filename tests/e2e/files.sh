@@ -55,6 +55,35 @@ expect "$(f '{"op":"extract","path":"/www/evil.tgz","to":"/www/ev"}')" 200 "extr
 [ ! -e /tmp/escaped ] && ok "path traversal contained" || bad "archive escaped the home"
 expect "$(f '{"op":"copy","paths":["/../../etc/passwd"],"to":"/www"}')" 400 "no access outside the home"
 
+echo "### archives made by Windows tools, damaged archives, dropped uploads"
+up() { curl -sk -b /tmp/fm -H X-XPanel:1 --data-binary "@$1" "$B/api/files/upload?path=$2" -o /tmp/out -w '%{http_code}'; }
+python3 - <<'PY'
+import zipfile
+z = zipfile.ZipFile('/tmp/win.zip', 'w', zipfile.ZIP_DEFLATED)
+def add(name, data=b''):
+    i = zipfile.ZipInfo('x'); i.filename = name; i.create_system = 0; i.external_attr = 0
+    z.writestr(i, data)
+add('index.php', b'<?php'); add('css\\'); add('css\\a.css', b'a{}'); add('img'); add('img/x/1.txt', b'one')
+z.close()
+b = open('/tmp/win.zip', 'rb').read()
+open('/tmp/half.zip', 'wb').write(b[:len(b)//2])
+PY
+expect "$(up /tmp/win.zip /www/win.zip)" 200 "upload Windows zip"
+expect "$(f '{"op":"extract","path":"/www/win.zip","to":"/www/win"}')" 200 "extract folders and files together"
+expect "$(cd $H0/www/win && find . -mindepth 1 -printf '%y %P\n' | sort -k2 | tr '\n' ' ')" "d css f css/a.css d img d img/x f img/x/1.txt f index.php " "folders are folders, files are files"
+expect "$(cat $H0/www/win/css/a.css $H0/www/win/img/x/1.txt)" "a{}one" "contents are complete"
+expect "$(stat -c %U $H0/www/win/css)" fmuser "owned by the account"
+expect "$(up /tmp/half.zip /www/half.zip)" 200 "upload damaged zip"
+expect "$(f '{"op":"extract","path":"/www/half.zip","to":"/www/half"}')" 400 "damaged zip refused"
+[ ! -e $H0/www/half ] && ok "nothing left behind" || bad "partial extraction left behind"
+expect "$(f '{"op":"extract","path":"/www/win.zip","to":"/"}')" 400 "extract into the root-owned home refused"
+[ -z "$(find $H0 -name '.xpanel-*')" ] && ok "no temporary files left" || bad "temporary files left"
+head -c 3000000 /dev/urandom > /tmp/drop.bin
+timeout 1 curl -sk -b /tmp/fm -H X-XPanel:1 --limit-rate 500k --data-binary @/tmp/drop.bin "$B/api/files/upload?path=/www/drop.bin" -o /dev/null
+sleep 2
+[ ! -e $H0/www/drop.bin ] && ok "dropped upload leaves no file" || bad "dropped upload left a truncated file"
+[ -z "$(find $H0 -name '.xpanel-*')" ] && ok "dropped upload cleaned up" || bad "dropped upload left a temporary file"
+
 echo "### other accounts"
 expect "$(c fo POST /files/op "{\"user_id\":$U,\"request\":{\"op\":\"list\",\"path\":\"/www\"}}")" 404 "another user cannot browse"
 expect "$(c fo POST /files/op '{"request":{"op":"copy","paths":["/../fmuser/www/app"],"to":"/"}}')" 400 "cannot reach another home by path"

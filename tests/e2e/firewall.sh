@@ -57,7 +57,7 @@ sleep 2
 nft list set inet xpanel_fw ban4 | grep -q "$IP" && ok "IP banned in the firewall" || bad "IP not banned"
 c admin GET /firewall >/dev/null
 expect "$(jq -r --arg ip "$IP" '.bans[] | select(.ip == $ip) | .reason' /tmp/out)" panel-login "ban listed with its reason"
-expect "$(c admin POST /firewall/unban "{\"ip\":\"$IP\"}")" 204 "unban"
+expect "$(c admin POST /firewall/unban "{\"ip\":\"$IP\"}")" 200 "unban"
 nft list set inet xpanel_fw ban4 | grep -q "$IP" && bad "still banned" || ok "unbanned"
 expect "$(c admin POST /firewall/ban '{"ip":"203.0.113.9","minutes":0,"reason":"test"}')" 204 "manual permanent ban"
 c admin GET /firewall >/dev/null

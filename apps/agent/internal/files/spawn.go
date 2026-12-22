@@ -9,17 +9,50 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httputil"
 	"os"
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"xpanel/apps/agent/internal/accounts"
 	"xpanel/pkg/agentproto"
 )
 
-const opTimeout = 10 * time.Minute
+const (
+	opTimeout = 10 * time.Minute
+	// Packing, unpacking and copying a large website takes a while. Stopping
+	// it half way is worse than waiting.
+	longOpTimeout = time.Hour
+	maxLongOps    = 3 // at once, per account
+)
+
+var (
+	longMu  sync.Mutex
+	longOps = map[string]int{}
+)
+
+func isLong(op string) bool { return op == "extract" || op == "compress" || op == "copy" }
+
+// startLong reserves one of the owner's slots for a long operation.
+func startLong(owner string) (release func(), err error) {
+	longMu.Lock()
+	defer longMu.Unlock()
+	if longOps[owner] >= maxLongOps {
+		return nil, errors.New("tài khoản đang có nhiều thao tác nén/giải nén/sao chép chạy cùng lúc, hãy chờ xong rồi thử lại")
+	}
+	longOps[owner]++
+	return func() {
+		longMu.Lock()
+		defer longMu.Unlock()
+		if longOps[owner]--; longOps[owner] <= 0 {
+			delete(longOps, owner)
+		}
+	}, nil
+}
 
 // command prepares the confined helper for owner's home.
 func command(ctx context.Context, owner string) (*exec.Cmd, error) {
@@ -33,6 +66,9 @@ func command(ctx context.Context, owner string) (*exec.Cmd, error) {
 	}
 	cmd := exec.CommandContext(ctx, self, "fshelper", u.HomeDir, u.Uid, u.Gid)
 	cmd.Env = []string{"PATH=/nonexistent"}
+	// Let the helper remove its temporary files before it goes.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 20 * time.Second
 	return cmd, nil
 }
 
@@ -57,7 +93,16 @@ func Op(ctx context.Context, p agentproto.FSOpParams) (*agentproto.FSResult, err
 	if p.Request.Op == "upload" || p.Request.Op == "download" {
 		return nil, errors.New("use the streaming endpoints for upload/download")
 	}
-	ctx, cancel := context.WithTimeout(ctx, opTimeout)
+	timeout := opTimeout
+	if isLong(p.Request.Op) {
+		release, err := startLong(p.Owner)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		timeout = longOpTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd, err := command(ctx, p.Owner)
 	if err != nil {
@@ -87,6 +132,21 @@ func writeErr(w http.ResponseWriter, status int, err error) {
 	_ = json.NewEncoder(w).Encode(agentproto.Response{Error: err.Error()})
 }
 
+// sendBody sends the request line, then body in chunked framing. The final
+// chunk is only written after the whole body arrived, so the helper can tell
+// a finished upload from a connection that dropped.
+func sendBody(stdin io.WriteCloser, h, body io.Reader) error {
+	defer stdin.Close()
+	if _, err := io.Copy(stdin, h); err != nil {
+		return err
+	}
+	cw := httputil.NewChunkedWriter(stdin)
+	if _, err := io.Copy(cw, body); err != nil {
+		return err
+	}
+	return cw.Close()
+}
+
 // HandleUpload streams the request body into owner:path.
 func HandleUpload(w http.ResponseWriter, r *http.Request) {
 	cmd, err := command(r.Context(), r.URL.Query().Get("owner"))
@@ -100,8 +160,22 @@ func HandleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var stderr bytes.Buffer
-	cmd.Stdin, cmd.Stderr = io.MultiReader(h, r.Body), &stderr
-	if err := cmd.Run(); err != nil {
+	cmd.Stderr = &stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := cmd.Start(); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	sendErr := sendBody(stdin, h, r.Body)
+	err = cmd.Wait()
+	if err == nil {
+		err = sendErr
+	}
+	if err != nil {
 		writeErr(w, http.StatusBadRequest, helperErr(err, &stderr))
 		return
 	}

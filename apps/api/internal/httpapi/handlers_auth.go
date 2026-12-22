@@ -214,7 +214,10 @@ func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	me := currentUser(r)
-	if !auth.CheckPassword(me.PasswordHash, in.Current) {
+	if err := s.auth.ConfirmPassword(me, in.Current); errors.Is(err, auth.ErrTooManyAttempts) {
+		writeErr(w, http.StatusTooManyRequests, err.Error())
+		return
+	} else if err != nil {
 		writeErr(w, http.StatusBadRequest, "mật khẩu hiện tại không đúng")
 		return
 	}
@@ -292,7 +295,10 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 	}
 	me := currentUser(r)
 	err := s.auth.DisableTOTP(r.Context(), me, in.Password, in.Code)
-	if errors.Is(err, auth.ErrInvalidCredentials) || errors.Is(err, auth.ErrTOTPInvalid) {
+	if errors.Is(err, auth.ErrTooManyAttempts) {
+		writeErr(w, http.StatusTooManyRequests, err.Error())
+		return
+	} else if errors.Is(err, auth.ErrInvalidCredentials) || errors.Is(err, auth.ErrTOTPInvalid) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	} else if err != nil {
@@ -327,7 +333,10 @@ func (s *Server) handleRegenerateRecoveryCodes(w http.ResponseWriter, r *http.Re
 	}
 	me := currentUser(r)
 	codes, err := s.auth.RegenerateRecoveryCodes(r.Context(), me, in.Password, in.Code)
-	if errors.Is(err, auth.ErrInvalidCredentials) || errors.Is(err, auth.ErrTOTPInvalid) {
+	if errors.Is(err, auth.ErrTooManyAttempts) {
+		writeErr(w, http.StatusTooManyRequests, err.Error())
+		return
+	} else if errors.Is(err, auth.ErrInvalidCredentials) || errors.Is(err, auth.ErrTOTPInvalid) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	} else if err != nil {

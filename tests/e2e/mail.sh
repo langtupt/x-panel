@@ -40,10 +40,12 @@ c other POST /auth/login '{"username":"mailother","password":"Client12345"}' >/d
 echo "mailcust:Linux12345" | chpasswd
 
 expect "$(c cust POST /mail/domains '{"domain":"gmail.com"}')" 400 "customer cannot host mail for a domain that is not its website"
+expect "$(c cust POST /sites '{"domain":"gmail.com","aliases":[],"app_type":"html","doc_root":""}')" 400 "customer cannot claim gmail.com with a website either"
 expect "$(c cust POST /mail/domains '{"domain":"corp.example.com"}')" 400 "mail domain needs the account's website first"
 expect "$(c cust POST /sites '{"domain":"corp.example.com","aliases":[],"app_type":"html","doc_root":""}')" 201 "customer adds website corp.example.com"
 expect "$(c cust POST /mail/domains '{"domain":"corp.example.com"}')" 201 "customer adds mail domain"; D=$(jq .id /tmp/out)
 expect "$(c other POST /mail/domains '{"domain":"corp.example.com"}')" 409 "same domain for another account refused"
+expect "$(c other POST /sites '{"domain":"sub.corp.example.com","aliases":[],"app_type":"html","doc_root":""}')" 409 "subdomain of another account's domain refused"
 expect "$(c cust POST /mail/domains/$D/mailboxes '{"local_part":"info","password":"MailPass12345","quota_mb":50}')" 201 "mailbox info@"
 expect "$(c cust POST /mail/domains/$D/mailboxes '{"local_part":"Bad..x","password":"MailPass12345"}')" 400 "invalid local part"
 expect "$(c cust POST /mail/domains/$D/mailboxes '{"local_part":"weak","password":"short"}')" 400 "weak password"

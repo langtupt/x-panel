@@ -98,6 +98,8 @@ type FSEntry struct {
 type FSResult struct {
 	Entries []FSEntry `json:"entries,omitempty"`
 	Content string    `json:"content,omitempty"`
+	// Entries left out while packing or unpacking (links, special files).
+	Skipped int `json:"skipped,omitempty"`
 }
 
 type PMAStatus struct {

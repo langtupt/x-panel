@@ -343,7 +343,7 @@ export default function FilesPage() {
   useEffect(() => load("/www"), [load]);
 
   const op: OpFn = (request) =>
-    api<{ content?: string; entries?: FSEntry[] }>("/files/op", {
+    api<{ content?: string; entries?: FSEntry[]; skipped?: number }>("/files/op", {
       method: "POST",
       body: { ...userField, request },
     });
@@ -356,7 +356,13 @@ export default function FilesPage() {
     setError("");
     setNotice("");
     try {
-      await fn();
+      const skipped = ((await fn()) as { skipped?: number } | undefined)
+        ?.skipped;
+      if (skipped)
+        done = `${done ?? ""} ${translate(
+          "(bỏ qua {0} liên kết hoặc file đặc biệt)",
+          [skipped],
+        )}`.trim();
       setDialog(null);
       load(cwd);
       if (done) setNotice(done);
@@ -461,7 +467,23 @@ export default function FilesPage() {
   function onDrop(e: DragEvent) {
     e.preventDefault();
     setDrag(false);
-    if (e.dataTransfer.files.length) upload(e.dataTransfer.files);
+    // A dropped folder also shows up in "files", as an unreadable file.
+    const files: File[] = [];
+    const folders: string[] = [];
+    for (const item of Array.from(e.dataTransfer.items)) {
+      const f = item.kind === "file" ? item.getAsFile() : null;
+      if (!f) continue;
+      if (item.webkitGetAsEntry?.()?.isDirectory) folders.push(f.name);
+      else files.push(f);
+    }
+    if (files.length) upload(files);
+    if (folders.length)
+      setError(
+        translate(
+          "Không tải lên trực tiếp được thư mục {0}: hãy nén thành .zip, tải lên rồi bấm Giải nén.",
+          [folders.join(", ")],
+        ),
+      );
   }
 
   const toggle = (name: string) =>

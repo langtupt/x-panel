@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"regexp"
@@ -112,6 +114,44 @@ func (s *ftpStore) url(name string) string {
 	return u + name
 }
 
+type lookupIP func(ctx context.Context, network, host string) ([]netip.Addr, error)
+
+// pinFTPHost refuses destinations that are this server itself or a link-local
+// service (cloud metadata): curl runs as root, which the rules that keep
+// accounts away from each other's local ports let through. Private networks
+// stay allowed (a NAS on the LAN). The result pins the checked addresses for
+// curl, so the name cannot resolve to something else a moment later.
+func pinFTPHost(ctx context.Context, host string, port int, lookup lookupIP) (string, error) {
+	refuse := errors.New("máy chủ FTP không được là chính máy chủ này (localhost) hoặc địa chỉ nội bộ đặc biệt")
+	allowed := func(a netip.Addr) bool {
+		a = a.Unmap()
+		return a.IsValid() && !a.IsLoopback() && !a.IsUnspecified() && !a.IsLinkLocalUnicast() && !a.IsMulticast() &&
+			!(a.Is4() && a.As4()[0] == 0)
+	}
+	if a, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+		if !allowed(a) {
+			return "", refuse
+		}
+		return "", nil
+	}
+	addrs, err := lookup(ctx, "ip", host)
+	if err != nil || len(addrs) == 0 {
+		return "", fmt.Errorf("không phân giải được máy chủ FTP %s", host)
+	}
+	var list []string
+	for _, a := range addrs {
+		if !allowed(a) {
+			return "", refuse
+		}
+		if a = a.Unmap(); a.Is6() {
+			list = append(list, "["+a.String()+"]")
+		} else {
+			list = append(list, a.String())
+		}
+	}
+	return fmt.Sprintf("%s:%d:%s", host, port, strings.Join(list, ",")), nil
+}
+
 func quote(v string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(v) + `"`
 }
@@ -119,6 +159,10 @@ func quote(v string) string {
 // curl runs curl with the credentials in a private config file (never on
 // the command line, where other users could read them).
 func (s *ftpStore) curl(ctx context.Context, stdin io.Reader, stdout io.Writer, url string, args ...string) (*exec.Cmd, func(), error) {
+	pin, err := pinFTPHost(ctx, s.d.Host, s.d.Port, net.DefaultResolver.LookupNetIP)
+	if err != nil {
+		return nil, nil, err
+	}
 	f, err := os.CreateTemp("", "xpanel-ftp-*.conf")
 	if err != nil {
 		return nil, nil, err
@@ -131,7 +175,11 @@ func (s *ftpStore) curl(ctx context.Context, stdin io.Reader, stdout io.Writer, 
 		return nil, nil, err
 	}
 	f.Close()
-	base := []string{"-sS", "--fail", "-K", f.Name(), "--connect-timeout", "20", "--ftp-pasv", "--ftp-create-dirs"}
+	base := []string{"-sS", "--fail", "-K", f.Name(), "--connect-timeout", "20", "--ftp-pasv", "--ftp-skip-pasv-ip",
+		"--ftp-create-dirs", "--proto", "=ftp"}
+	if pin != "" {
+		base = append(base, "--resolve", pin)
+	}
 	if s.d.TLS {
 		base = append(base, "--ssl-reqd")
 		if s.d.Insecure {

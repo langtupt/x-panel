@@ -59,7 +59,7 @@ func filesQuotaMB(diskMB, mailMB int) int {
 	if diskMB <= 0 {
 		return 0
 	}
-	if v := diskMB - mailMB; v >= minFilesMB {
+	if v := diskMB - mailMB; v >= minFilesMB || mailMB == 0 {
 		return v
 	}
 	return minFilesMB
@@ -88,7 +88,7 @@ func checkMailFits(ctx context.Context, q db.Querier, username string, p *packag
 	if unlimited > 0 {
 		return apperr.Conflict("tài khoản có %d hộp thư không giới hạn dung lượng; đặt dung lượng cho chúng trước khi chuyển sang gói %q", unlimited, p.Name)
 	}
-	if alloc+minFilesMB > p.DiskMB {
+	if alloc > 0 && alloc+minFilesMB > p.DiskMB {
 		return apperr.Conflict("hộp thư của tài khoản đã được cấp %d MB, gói %q (%d MB) không đủ", alloc, p.Name, p.DiskMB)
 	}
 	return nil

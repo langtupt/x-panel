@@ -67,12 +67,11 @@ func (s *Syncer) Sync(ctx context.Context, p agentproto.WebSyncParams) (agentpro
 		if site.DocRoot != "" {
 			rel += "/" + site.DocRoot
 		}
-		root, err := fsutil.SafeMkdirAll(u.HomeDir, rel, uid, gid, 0o750)
-		if err != nil {
+		if _, err := fsutil.SafeMkdirAll(u.HomeDir, rel, uid, gid, 0o750); err != nil {
 			return res, err
 		}
 		if !siteapp.Dynamic(site.AppType) && site.AppType != "laravel" {
-			if err := fsutil.CreateIfEmpty(root, "index.html", []byte(welcomePage), uid, gid); err != nil {
+			if err := fsutil.CreateIfEmpty(u.HomeDir, rel, "index.html", []byte(welcomePage), uid, gid); err != nil {
 				return res, err
 			}
 		}

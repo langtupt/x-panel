@@ -5,18 +5,13 @@
 package files
 
 import (
-	"archive/tar"
-	"archive/zip"
-	"bufio"
-	"compress/bzip2"
-	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http/httputil"
 	"os"
 	"path"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,7 +23,6 @@ import (
 const (
 	MaxEditSize    = 2 << 20 // text editor limit
 	maxListEntries = 5000
-	maxExtractSize = 20 << 30
 )
 
 // clean turns a request path into an absolute path inside the chroot.
@@ -55,11 +49,15 @@ func dispatch(req agentproto.FSRequest, in io.Reader, out io.Writer) (*agentprot
 	case "chmod":
 		return nil, chmod(clean(req.Path), req.Mode)
 	case "compress":
-		return nil, compress(req.Paths, clean(req.To))
+		skipped, err := compress(req.Paths, clean(req.To))
+		return &agentproto.FSResult{Skipped: skipped}, err
 	case "extract":
-		return nil, extract(clean(req.Path), clean(req.To))
+		skipped, err := extract(clean(req.Path), clean(req.To))
+		return &agentproto.FSResult{Skipped: skipped}, err
 	case "upload":
-		return nil, upload(clean(req.Path), in)
+		// Chunked framing: the stream only ends cleanly when the agent
+		// received the whole body (see HandleUpload).
+		return nil, upload(clean(req.Path), httputil.NewChunkedReader(in))
 	case "download":
 		return nil, download(clean(req.Path), out)
 	}
@@ -142,23 +140,7 @@ func write(p, content string) error {
 		}
 		mode = info.Mode().Perm()
 	}
-	tmp, err := os.CreateTemp(path.Dir(p), "."+path.Base(p)+".xpanel-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.WriteString(content); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), p)
+	return replaceFile(p, mode, strings.NewReader(content))
 }
 
 func rename(from, to string) error {
@@ -192,18 +174,6 @@ func chmod(p, mode string) error {
 	return os.Chmod(p, fs.FileMode(m))
 }
 
-func upload(p string, in io.Reader) error {
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(f, in); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
-}
-
 // download writes "OK <size>\n" followed by the file, so the agent can
 // report errors before it starts streaming.
 func download(p string, out io.Writer) error {
@@ -221,189 +191,4 @@ func download(p string, out io.Writer) error {
 	}
 	_, err = io.Copy(out, f)
 	return err
-}
-
-// compress packs files and directories (symlinks are skipped) into dest:
-// .zip, or .tar.gz / .tgz.
-func compress(paths []string, dest string) error {
-	lower := strings.ToLower(dest)
-	if strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz") {
-		return compressTarGz(paths, dest)
-	}
-	if !strings.HasSuffix(lower, ".zip") {
-		return errors.New("file nén phải có đuôi .zip hoặc .tar.gz")
-	}
-	f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return err
-	}
-	zw := zip.NewWriter(f)
-	for _, raw := range paths {
-		src := clean(raw)
-		base := path.Dir(src)
-		err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if p == dest || d.Type()&fs.ModeSymlink != 0 {
-				return nil
-			}
-			name := strings.TrimPrefix(strings.TrimPrefix(p, base), "/")
-			info, err := d.Info()
-			if err != nil {
-				return err
-			}
-			hdr, err := zip.FileInfoHeader(info)
-			if err != nil {
-				return err
-			}
-			hdr.Name = name
-			if d.IsDir() {
-				hdr.Name += "/"
-				_, err = zw.CreateHeader(hdr)
-				return err
-			}
-			hdr.Method = zip.Deflate
-			w, err := zw.CreateHeader(hdr)
-			if err != nil {
-				return err
-			}
-			src, err := os.Open(p)
-			if err != nil {
-				return err
-			}
-			defer src.Close()
-			_, err = io.Copy(w, src)
-			return err
-		})
-		if err != nil {
-			zw.Close()
-			f.Close()
-			os.Remove(dest)
-			return err
-		}
-	}
-	if err := zw.Close(); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
-}
-
-// extract unpacks .zip, .tar, .tar.gz/.tgz into destDir. Entry names are
-// cleaned under destDir; links and special files are skipped.
-func extract(archive, destDir string) error {
-	if err := os.MkdirAll(destDir, 0o755); err != nil {
-		return err
-	}
-	lower := strings.ToLower(archive)
-	switch {
-	case strings.HasSuffix(lower, ".zip"):
-		return extractZip(archive, destDir)
-	case strings.HasSuffix(lower, ".tar.gz"), strings.HasSuffix(lower, ".tgz"):
-		f, err := os.Open(archive)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		gz, err := gzip.NewReader(bufio.NewReader(f))
-		if err != nil {
-			return err
-		}
-		return extractTar(tar.NewReader(gz), destDir)
-	case strings.HasSuffix(lower, ".tar.bz2"), strings.HasSuffix(lower, ".tbz2"):
-		f, err := os.Open(archive)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		return extractTar(tar.NewReader(bzip2.NewReader(bufio.NewReader(f))), destDir)
-	case strings.HasSuffix(lower, ".tar"):
-		f, err := os.Open(archive)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		return extractTar(tar.NewReader(f), destDir)
-	}
-	return errors.New("chỉ hỗ trợ .zip, .tar, .tar.gz, .tgz, .tar.bz2")
-}
-
-func target(destDir, name string) string { return path.Join(destDir, clean(name)) }
-
-func writeEntry(p string, mode fs.FileMode, r io.Reader, budget *int64) error {
-	if err := os.MkdirAll(path.Dir(p), 0o755); err != nil {
-		return err
-	}
-	mode = mode.Perm() & 0o777
-	if mode == 0 {
-		mode = 0o644
-	}
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
-	if err != nil {
-		return err
-	}
-	n, err := io.Copy(f, io.LimitReader(r, *budget+1))
-	*budget -= n
-	if err == nil && *budget < 0 {
-		err = errors.New("dữ liệu giải nén quá lớn")
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	return err
-}
-
-func extractZip(archive, destDir string) error {
-	zr, err := zip.OpenReader(archive)
-	if err != nil {
-		return err
-	}
-	defer zr.Close()
-	budget := int64(maxExtractSize)
-	for _, zf := range zr.File {
-		p := target(destDir, zf.Name)
-		mode := zf.Mode()
-		switch {
-		case mode.IsDir():
-			if err := os.MkdirAll(p, 0o755); err != nil {
-				return err
-			}
-		case mode.IsRegular():
-			rc, err := zf.Open()
-			if err != nil {
-				return err
-			}
-			err = writeEntry(p, mode, rc, &budget)
-			rc.Close()
-			if err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func extractTar(tr *tar.Reader, destDir string) error {
-	budget := int64(maxExtractSize)
-	for {
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		p := target(destDir, hdr.Name)
-		switch hdr.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(p, 0o755); err != nil {
-				return err
-			}
-		case tar.TypeReg:
-			if err := writeEntry(p, fs.FileMode(hdr.Mode), tr, &budget); err != nil {
-				return err
-			}
-		}
-	}
 }

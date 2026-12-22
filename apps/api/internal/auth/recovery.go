@@ -103,13 +103,7 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, u *users.User, pa
 	if u.TOTPSecret == nil {
 		return nil, errors.New("two-factor authentication is not enabled")
 	}
-	if !CheckPassword(u.PasswordHash, password) {
-		return nil, ErrInvalidCredentials
-	}
-	if err := s.checkTOTP(u, code); err != nil {
-		if errors.Is(err, ErrTOTPRequired) {
-			return nil, ErrTOTPInvalid
-		}
+	if err := s.confirmBoth(u, password, code); err != nil {
 		return nil, err
 	}
 	return s.replaceRecoveryCodes(ctx, u.ID)
