@@ -194,7 +194,9 @@ function PanelCard() {
                   : st.info.issuer,
               )}
             </b>
-            {st.info.subject && <> · {translate(st.info.subject)}</>}{" "}
+            {(st.info.names?.[0] || st.info.subject) && (
+              <> · {st.info.names?.[0] || st.info.subject}</>
+            )}{" "}
             {translate("· hết hạn")} <Expiry iso={st.info.not_after} />
           </p>
         )}

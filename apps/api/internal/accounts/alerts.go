@@ -602,6 +602,16 @@ func certLine(name string, expires, now time.Time) string {
 	return fmt.Sprintf("%s: còn %d ngày (%s)", name, int(expires.Sub(now).Hours()/24), expires.Format("02/01/2006"))
 }
 
+// panelCertName names the panel's certificate; Let's Encrypt ones have an
+// empty subject and only list their names.
+func panelCertName(p *agentproto.PanelSSLInfo) string {
+	name := p.Subject
+	if len(p.Names) > 0 {
+		name = p.Names[0]
+	}
+	return strings.TrimSpace("Trang quản trị " + name)
+}
+
 // checkCertificates warns 14 and 3 days before a certificate ends, and when
 // it has. Let's Encrypt ones renew at 30 days: reaching 14 means renewal fails.
 func (s *Service) checkCertificates(ctx context.Context) error {
@@ -651,7 +661,7 @@ func (s *Service) checkCertificates(ctx context.Context) error {
 					return err
 				}
 				for _, id := range admins {
-					due[id] = append(due[id], certLine("Trang quản trị "+panel.Subject, panel.NotAfter, now))
+					due[id] = append(due[id], certLine(panelCertName(&panel), panel.NotAfter, now))
 				}
 			}
 		}
