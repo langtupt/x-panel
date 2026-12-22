@@ -1,4 +1,5 @@
-// Package acme obtains Let's Encrypt certificates with the HTTP-01 challenge.
+// Package acme obtains Let's Encrypt certificates with the HTTP-01 challenge,
+// or DNS-01 through Cloudflare for wildcard names.
 // Challenge files go to web.ACMERoot, which every generated vhost serves on
 // port 80 under /.well-known/acme-challenge/.
 package acme
@@ -24,7 +25,9 @@ import (
 
 	"github.com/go-acme/lego/v4/certcrypto"
 	"github.com/go-acme/lego/v4/certificate"
+	"github.com/go-acme/lego/v4/challenge/dns01"
 	"github.com/go-acme/lego/v4/lego"
+	"github.com/go-acme/lego/v4/providers/dns/cloudflare"
 	"github.com/go-acme/lego/v4/providers/http/webroot"
 	"github.com/go-acme/lego/v4/registration"
 
@@ -61,6 +64,9 @@ func (i *Issuer) Issue(p agentproto.SSLIssueParams) (agentproto.SSLIssueResult, 
 		return res, errors.New("names must start with the site domain")
 	}
 	for _, n := range p.Names {
+		if p.CloudflareToken != "" && n == "*."+p.Domain {
+			continue
+		}
 		if err := validate.Domain(n); err != nil {
 			return res, err
 		}
@@ -89,11 +95,15 @@ func (i *Issuer) Issue(p agentproto.SSLIssueParams) (agentproto.SSLIssueResult, 
 	if err != nil {
 		return res, err
 	}
-	provider, err := webroot.NewHTTPProvider(web.ACMERoot)
-	if err != nil {
-		return res, err
+	if p.CloudflareToken != "" {
+		err = i.useCloudflare(client, p.CloudflareToken)
+	} else {
+		var provider *webroot.HTTPProvider
+		if provider, err = webroot.NewHTTPProvider(web.ACMERoot); err == nil {
+			err = client.Challenge.SetHTTP01Provider(provider)
+		}
 	}
-	if err := client.Challenge.SetHTTP01Provider(provider); err != nil {
+	if err != nil {
 		return res, err
 	}
 	if acct.Registration == nil {
@@ -123,6 +133,22 @@ func (i *Issuer) Issue(p agentproto.SSLIssueParams) (agentproto.SSLIssueResult, 
 	}
 	res.ExpiresAt, err = notAfter(cert.Certificate)
 	return res, err
+}
+
+func (i *Issuer) useCloudflare(client *lego.Client, token string) error {
+	cfg := cloudflare.NewDefaultConfig()
+	cfg.AuthToken, cfg.ZoneToken = token, token
+	cfg.PropagationTimeout = 3 * time.Minute
+	cfg.PollingInterval = 5 * time.Second
+	if v := os.Getenv("XPANEL_CLOUDFLARE_ENDPOINT"); v != "" { // end-to-end tests
+		cfg.BaseURL = v
+	}
+	provider, err := cloudflare.NewDNSProviderConfig(cfg)
+	if err != nil {
+		return err
+	}
+	// A test CA goes with a fake Cloudflare whose records never reach DNS.
+	return client.Challenge.SetDNS01Provider(provider, dns01.CondOption(i.Insecure, dns01.PropagationWait(time.Second, true)))
 }
 
 func loadAccount(dir, email string) (*account, error) {

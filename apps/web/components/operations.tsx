@@ -70,6 +70,9 @@ function title(op: Operation) {
   if (op.path.includes("/install")) return translate("Cài đặt ứng dụng");
   if (op.path.includes("/build"))
     return translate("Build & khởi động lại website");
+  if (op.path.startsWith("/me/alerts")) return translate("Cảnh báo");
+  if (op.path.startsWith("/me/cloudflare") || op.path.endsWith("/dns"))
+    return "Cloudflare";
   if (op.path.includes("/ssl")) return translate("Cập nhật chứng chỉ SSL");
   const resource = op.path.split("/")[1];
   const labels: Record<string, string> = {

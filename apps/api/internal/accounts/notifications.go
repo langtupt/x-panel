@@ -18,7 +18,7 @@ type Notification struct {
 }
 
 // notify records an in-panel notification for the account and its parent
-// reseller (if any), and mails the account when it has an address and has
+// reseller (if any), sends it to their Telegram/Zalo bots, and mails the account when it has an address and has
 // not turned mail alerts off. Best effort: failures are only logged.
 func (s *Service) notify(ctx context.Context, u *users.User, kind, title, body, link string) {
 	ids := []int64{u.ID}
@@ -26,10 +26,7 @@ func (s *Service) notify(ctx context.Context, u *users.User, kind, title, body, 
 		ids = append(ids, *u.ParentID)
 	}
 	for _, id := range ids {
-		if _, err := s.pool.Exec(ctx, `INSERT INTO notifications (user_id, kind, title, body, link) VALUES ($1,$2,$3,$4,$5)`,
-			id, kind, title, body, link); err != nil {
-			s.log.Warn("notification", "err", err)
-		}
+		s.record(ctx, id, kind, title, body, link, false)
 	}
 	if u.Email == "" {
 		return

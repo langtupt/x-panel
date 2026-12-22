@@ -195,6 +195,19 @@ func (s *Service) accountManifest(ctx context.Context, u *users.User) (json.RawM
 	return b, c, err
 }
 
+// runBackupTask runs the backup and tells the account when it fails, except
+// when the user stopped it or the panel is shutting down.
+func (s *Service) runBackupTask(ctx context.Context, t *tasks.Task, logf func(string, ...any)) error {
+	err := s.runBackupCreate(ctx, t, logf)
+	var job backupJob
+	if ctx.Err() == nil && json.Unmarshal(t.Payload, &job) == nil {
+		if u, uerr := s.users.ByID(ctx, job.UserID); uerr == nil {
+			s.backupResult(ctx, u, err)
+		}
+	}
+	return err
+}
+
 func (s *Service) runBackupCreate(ctx context.Context, t *tasks.Task, logf func(string, ...any)) error {
 	var job backupJob
 	if err := json.Unmarshal(t.Payload, &job); err != nil {

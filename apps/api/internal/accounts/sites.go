@@ -54,7 +54,7 @@ func (s *Service) RegisterTasks(q *tasks.Queue) {
 	q.Handle(TaskSiteBuild, s.runSiteBuild)
 	q.Handle(TaskSSLIssue, s.runSSLIssue)
 	q.Handle(TaskPanelSSL, s.runPanelSSL)
-	q.Handle(TaskBackupCreate, s.runBackupCreate)
+	q.Handle(TaskBackupCreate, s.runBackupTask)
 	q.Handle(TaskMalwareScan, s.runMalwareScan)
 	q.Handle(TaskMalwareInstall, s.runMalwareInstall)
 	q.Handle(TaskMalwareClamd, s.runMalwareClamd)
@@ -101,7 +101,8 @@ func (s *Service) syncWeb(ctx context.Context, tx pgx.Tx, owner *users.User) ([]
 	}
 	for _, st := range list {
 		p.Sites = append(p.Sites, agentproto.WebSite{PHPConfig: st.PHPConfig, Domain: st.Domain, Aliases: st.Aliases,
-			AppType: st.AppType, Runtime: st.Runtime, Port: st.Port, Env: st.Env, PHPVersion: st.PHPVersion, DocRoot: st.DocRoot, SSL: st.SSLStatus == sites.SSLActive})
+			AppType: st.AppType, Runtime: st.Runtime, Port: st.Port, Env: st.Env, PHPVersion: st.PHPVersion, DocRoot: st.DocRoot, SSL: st.SSLStatus == sites.SSLActive,
+			Wildcard: st.SSLWildcard && st.SSLStatus == sites.SSLActive})
 	}
 	var res agentproto.WebSyncResult
 	if err := s.agent.Call(ctx, agentproto.ActionWebSync, p, &res); err != nil {
@@ -346,7 +347,7 @@ func (s *Service) UpdateSite(ctx context.Context, actor *users.User, id int64, i
 	res := &SiteResult{Site: cur, Warnings: warnings}
 	// The certificate must cover the new names: re-issue it.
 	if aliasesChanged && cur.SSLStatus == sites.SSLActive {
-		if res.Task, err = s.tasks.Enqueue(ctx, tx, &actor.ID, TaskSSLIssue, cur.Domain, sslPayload{SiteID: id}); err != nil {
+		if res.Task, err = s.tasks.Enqueue(ctx, tx, &actor.ID, TaskSSLIssue, cur.Domain, sslPayload{SiteID: id, Wildcard: cur.SSLWildcard}); err != nil {
 			return nil, err
 		}
 	}
@@ -377,13 +378,20 @@ func (s *Service) DeleteSite(ctx context.Context, actor *users.User, id int64) (
 
 type sslPayload struct {
 	SiteID int64 `json:"site_id"`
+	// Also cover *.domain, proven through the owner's Cloudflare DNS.
+	Wildcard bool `json:"wildcard,omitempty"`
 }
 
 // IssueSSL queues a Let's Encrypt certificate request for the site.
-func (s *Service) IssueSSL(ctx context.Context, actor *users.User, id int64) (*tasks.Task, error) {
-	site, _, err := s.accessibleSite(ctx, s.sites, actor, id)
+func (s *Service) IssueSSL(ctx context.Context, actor *users.User, id int64, wildcard bool) (*tasks.Task, error) {
+	site, owner, err := s.accessibleSite(ctx, s.sites, actor, id)
 	if err != nil {
 		return nil, err
+	}
+	if wildcard {
+		if err := s.checkWildcard(ctx, owner.ID, wildcardNames(site.Domain, site.Aliases)); err != nil {
+			return nil, err
+		}
 	}
 	if open, err := s.tasks.HasOpen(ctx, TaskSSLIssue, site.Domain); err != nil {
 		return nil, err
@@ -400,7 +408,7 @@ func (s *Service) IssueSSL(ctx context.Context, actor *users.User, id int64) (*t
 			return nil, err
 		}
 	}
-	t, err := s.tasks.Enqueue(ctx, tx, &actor.ID, TaskSSLIssue, site.Domain, sslPayload{SiteID: id})
+	t, err := s.tasks.Enqueue(ctx, tx, &actor.ID, TaskSSLIssue, site.Domain, sslPayload{SiteID: id, Wildcard: wildcard})
 	if err != nil {
 		return nil, err
 	}
@@ -447,15 +455,28 @@ func (s *Service) runSSLIssue(ctx context.Context, t *tasks.Task, logf func(stri
 	if err != nil {
 		return err
 	}
-	names := append([]string{site.Domain}, site.Aliases...)
-	logf("Yêu cầu chứng chỉ Let's Encrypt cho: %s", strings.Join(names, ", "))
-	logf("Các tên miền phải trỏ (A/AAAA) về máy chủ này và mở cổng 80.")
+	in := agentproto.SSLIssueParams{Domain: site.Domain, Names: append([]string{site.Domain}, site.Aliases...), Email: owner.Email}
+	timeout := 5 * time.Minute
+	if p.Wildcard {
+		in.Names = wildcardNames(site.Domain, site.Aliases)
+		timeout = 20 * time.Minute // waits for DNS, name by name
+	}
+	logf("Yêu cầu chứng chỉ Let's Encrypt cho: %s", strings.Join(in.Names, ", "))
+	if p.Wildcard {
+		logf("Xác minh qua DNS Cloudflare, có thể mất vài phút.")
+		if err = s.checkWildcard(ctx, owner.ID, in.Names); err == nil {
+			in.CloudflareToken, err = s.cfToken(ctx, owner.ID)
+		}
+	} else {
+		logf("Các tên miền phải trỏ (A/AAAA) về máy chủ này và mở cổng 80.")
+	}
 
-	callCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var res agentproto.SSLIssueResult
-	err = s.agent.Call(callCtx, agentproto.ActionSSLIssue,
-		agentproto.SSLIssueParams{Domain: site.Domain, Names: names, Email: owner.Email}, &res)
+	if err == nil {
+		err = s.agent.Call(callCtx, agentproto.ActionSSLIssue, in, &res)
+	}
 	if err != nil {
 		if site.SSLStatus != sites.SSLActive { // keep a working certificate on a failed renewal
 			_ = s.sites.SetSSL(context.WithoutCancel(ctx), site.ID, sites.SSLFailed, nil)
@@ -472,7 +493,7 @@ func (s *Service) runSSLIssue(ctx context.Context, t *tasks.Task, logf func(stri
 	if err := s.users.WithTx(tx).LockForUpdate(ctx, owner.ID); err != nil {
 		return err
 	}
-	if err := s.sites.WithTx(tx).SetCertificate(ctx, site.ID, "letsencrypt", "Let's Encrypt", res.ExpiresAt); err != nil {
+	if err := s.sites.WithTx(tx).SetCertificate(ctx, site.ID, "letsencrypt", "Let's Encrypt", res.ExpiresAt, p.Wildcard); err != nil {
 		return err
 	}
 	if _, err := s.syncWeb(ctx, tx, owner); err != nil {
@@ -550,7 +571,7 @@ func (s *Service) renewDue(ctx context.Context) error {
 		if open {
 			continue
 		}
-		if _, err := s.tasks.Enqueue(ctx, s.pool, nil, TaskSSLIssue, site.Domain, sslPayload{SiteID: site.ID}); err != nil {
+		if _, err := s.tasks.Enqueue(ctx, s.pool, nil, TaskSSLIssue, site.Domain, sslPayload{SiteID: site.ID, Wildcard: site.SSLWildcard}); err != nil {
 			return fmt.Errorf("enqueue renewal for %s: %w", site.Domain, err)
 		}
 		s.log.Info("ssl renewal queued", "domain", site.Domain)

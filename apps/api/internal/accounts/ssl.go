@@ -33,7 +33,7 @@ func (s *Service) installCertificate(ctx context.Context, site *sites.Site, owne
 		agentproto.SSLInstallParams{Domain: site.Domain, Certificate: certPEM, PrivateKey: keyPEM}, nil); err != nil {
 		return nil, apperr.Agent(err)
 	}
-	if err := s.sites.WithTx(tx).SetCertificate(ctx, site.ID, typ, issuer, expires); err != nil {
+	if err := s.sites.WithTx(tx).SetCertificate(ctx, site.ID, typ, issuer, expires, false); err != nil {
 		return nil, err
 	}
 	warnings, err := s.syncWeb(ctx, tx, owner)

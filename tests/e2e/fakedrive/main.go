@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 type file struct {
@@ -32,7 +33,11 @@ var (
 	polls    int
 )
 
-func id() string { nextID++; return fmt.Sprintf("f%d", nextID) }
+// Like Google's, ids are never used again, not even after a restart: the
+// panel keeps the ids of backups whose account is gone.
+var started = time.Now().Unix()
+
+func id() string { nextID++; return fmt.Sprintf("f%d-%d", started, nextID) }
 
 func authed(r *http.Request) bool { return r.Header.Get("Authorization") == "Bearer access-1" }
 

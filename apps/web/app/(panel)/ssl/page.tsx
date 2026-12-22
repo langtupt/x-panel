@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { useTask } from "@/lib/useTask";
 import { ErrorBox, Modal } from "@/components/ui";
+import { CloudflareDNSDialog } from "@/components/cloudflare";
 import { TaskCard } from "@/components/task";
 import { useSession } from "../session";
 
@@ -193,7 +194,9 @@ function PanelCard() {
                   : st.info.issuer,
               )}
             </b>
-            {st.info.subject && <> · {translate(st.info.subject)}</>}{" "}
+            {(st.info.names?.[0] || st.info.subject) && (
+              <> · {st.info.names?.[0] || st.info.subject}</>
+            )}{" "}
             {translate("· hết hạn")} <Expiry iso={st.info.not_after} />
           </p>
         )}
@@ -237,6 +240,7 @@ export default function SSLPage() {
   const [list, setList] = useState<Site[]>([]);
   const [tasks, setTasks] = useState<Record<number, Task>>({});
   const [upload, setUpload] = useState<Site | null>(null);
+  const [dns, setDns] = useState<Site | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const [error, setError] = useState("");
 
@@ -325,7 +329,14 @@ export default function SSLPage() {
                   </td>
                   <td className="px-4 py-3">
                     {active ? (
-                      typeLabel[s.ssl_type]
+                      <>
+                        {translate(typeLabel[s.ssl_type])}
+                        {s.ssl_wildcard && (
+                          <div className="text-xs text-slate-500">
+                            Wildcard *.{s.domain}
+                          </div>
+                        )}
+                      </>
                     ) : (
                       <span className="text-slate-400">
                         {translate("Chưa có SSL")}
@@ -345,7 +356,10 @@ export default function SSLPage() {
                         disabled={s.ssl_status === "pending"}
                         onClick={() =>
                           act(s, () =>
-                            api<Task>(`/sites/${s.id}/ssl`, { method: "POST" }),
+                            api<Task>(
+                              `/sites/${s.id}/ssl${s.ssl_wildcard ? "?wildcard=1" : ""}`,
+                              { method: "POST" },
+                            ),
                           )
                         }
                       >
@@ -354,6 +368,30 @@ export default function SSLPage() {
                             ? translate("Cấp lại")
                             : "Let's Encrypt",
                         )}
+                      </button>
+                      {!s.ssl_wildcard && (
+                        <button
+                          className="btn-ghost px-2.5 py-1 text-xs"
+                          disabled={s.ssl_status === "pending"}
+                          title={translate(
+                            "Chứng chỉ cho mọi tên miền con, xác minh qua Cloudflare. Tên miền con chưa có website riêng sẽ mở website này.",
+                          )}
+                          onClick={() =>
+                            act(s, () =>
+                              api<Task>(`/sites/${s.id}/ssl?wildcard=1`, {
+                                method: "POST",
+                              }),
+                            )
+                          }
+                        >
+                          Wildcard
+                        </button>
+                      )}
+                      <button
+                        className="btn-ghost px-2.5 py-1 text-xs"
+                        onClick={() => setDns(s)}
+                      >
+                        DNS Cloudflare
                       </button>
                       <button
                         className="btn-ghost px-2.5 py-1 text-xs"
@@ -404,6 +442,13 @@ export default function SSLPage() {
         </table>
       </div>
 
+      {dns && (
+        <CloudflareDNSDialog
+          title={translate("DNS Cloudflare của {0}", [dns.domain])}
+          path={`/sites/${dns.id}/dns`}
+          onClose={() => setDns(null)}
+        />
+      )}
       {upload && (
         <UploadDialog
           site={upload}

@@ -5,6 +5,8 @@ import { FormEvent, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { api, errMsg, roleLabel } from "@/lib/api";
 import { ErrorBox } from "@/components/ui";
+import { AlertsCard } from "@/components/alerts-card";
+import { CloudflareCard } from "@/components/cloudflare";
 import { useSession } from "../session";
 
 function PasswordCard() {
@@ -375,13 +377,15 @@ export default function AccountPage() {
       {me.impersonator ? (
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
           {translate(
-            "Đang đăng nhập thay: không thể đổi mật khẩu hay xác thực 2 lớp của tài khoản này.",
+            "Đang đăng nhập thay: không thể đổi mật khẩu, xác thực 2 lớp, kênh cảnh báo hay Cloudflare của tài khoản này.",
           )}
         </p>
       ) : (
         <>
           <PasswordCard />
           <TwoFactorCard />
+          <AlertsCard />
+          {me.role === "user" && <CloudflareCard />}
         </>
       )}
       {me.role === "user" && (

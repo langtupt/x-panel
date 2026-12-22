@@ -179,6 +179,7 @@ type WebSite struct {
 	PHPVersion string            `json:"php_version"` // "" = static site
 	DocRoot    string            `json:"doc_root"`    // relative to /home/<user>/www/<domain>
 	SSL        bool              `json:"ssl"`
+	Wildcard   bool              `json:"wildcard,omitempty"` // also answer *.domain
 }
 
 const (
@@ -227,6 +228,8 @@ type SSLIssueParams struct {
 	Domain string   `json:"domain"`
 	Names  []string `json:"names"` // all names on the certificate, Domain first
 	Email  string   `json:"email"`
+	// Set: prove the names through Cloudflare DNS (needed for *.domain).
+	CloudflareToken string `json:"cloudflare_token,omitempty"`
 }
 
 type SSLIssueResult struct {

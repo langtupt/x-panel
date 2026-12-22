@@ -56,6 +56,8 @@ type MailDNSRecord struct {
 	Name     string `json:"name"`
 	Value    string `json:"value"`
 	Priority int    `json:"priority,omitempty"`
+	// The name must resolve to this server itself, not to Cloudflare's proxy.
+	dnsOnly bool
 }
 
 type MailStatus struct {
@@ -195,11 +197,8 @@ func (s *Service) MailDomain(ctx context.Context, actor *users.User, id int64) (
 	if d.DKIMName != "" {
 		out.DNS = append(out.DNS, MailDNSRecord{Type: "TXT", Name: d.DKIMName, Value: d.DKIMValue})
 	}
-	for _, ip := range info.IPAddresses {
-		if strings.Count(ip, ".") == 3 && !strings.HasPrefix(ip, "127.") {
-			out.DNS = append([]MailDNSRecord{{Type: "A", Name: host, Value: ip}}, out.DNS...)
-			break
-		}
+	if ip := pickIPv4(info.IPAddresses); ip != "" {
+		out.DNS = append([]MailDNSRecord{{Type: "A", Name: host, Value: ip, dnsOnly: true}}, out.DNS...)
 	}
 	return out, nil
 }
