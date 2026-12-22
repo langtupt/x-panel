@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"xpanel/pkg/agentproto"
 )
 
 func TestDiskState(t *testing.T) {
@@ -27,6 +29,15 @@ func TestCertStage(t *testing.T) {
 		if got := certStage(now.Add(time.Duration(h)*time.Hour), now); got != want {
 			t.Errorf("%dh: %q", h, got)
 		}
+	}
+}
+
+func TestPanelCertName(t *testing.T) {
+	if got := panelCertName(&agentproto.PanelSSLInfo{Names: []string{"panel.x.com"}}); got != "Trang quản trị panel.x.com" {
+		t.Error(got)
+	}
+	if got := panelCertName(&agentproto.PanelSSLInfo{}); got != "Trang quản trị" {
+		t.Error(got)
 	}
 }
 

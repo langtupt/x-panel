@@ -25,16 +25,16 @@ cp "$HERE/fakedrive/fakedrive" /tmp/fakedrive && chmod +x /tmp/fakedrive
 nohup /tmp/fakedrive -listen 127.0.0.1:9999 >/tmp/fakedrive.log 2>&1 &
 ENVF=/etc/xpanel/xpanel.env
 AENV=/etc/xpanel/agent.env
-printf 'XPANEL_TELEGRAM_ENDPOINT=%s/tg\nXPANEL_ZALO_ENDPOINT=%s/zalo\nXPANEL_CLOUDFLARE_ENDPOINT=%s/cf\nXPANEL_ALERT_INTERVAL=2s\n' $F $F $F >> $ENVF
-echo "XPANEL_CLOUDFLARE_ENDPOINT=$F/cf" >> $AENV
+printf 'XPANEL_TELEGRAM_ENDPOINT=%s/tg\nXPANEL_ZALO_ENDPOINT=%s/zalo\nXPANEL_CLOUDFLARE_ENDPOINT=%s/cf\nXPANEL_ALERT_INTERVAL=2s\nXPANEL_GDRIVE_ENDPOINT=%s\n' $F $F $F $F >> $ENVF
+printf 'XPANEL_CLOUDFLARE_ENDPOINT=%s/cf\nXPANEL_GDRIVE_ENDPOINT=%s\n' $F $F >> $AENV
 systemctl restart xpanel-agent xpanel-api; api_up
 
 c admin POST /auth/login '{"username":"admin","password":"Admin@123!"}' >/dev/null
-. "$HERE/lib.sh"; xp_cleanup "alcust alother"
+. "$HERE/lib.sh"; xp_cleanup "alcust alother" "Alert pkg"
 restore() {
-  sed -i '/XPANEL_TELEGRAM_ENDPOINT\|XPANEL_ZALO_ENDPOINT\|XPANEL_CLOUDFLARE_ENDPOINT\|XPANEL_ALERT_INTERVAL/d' $ENVF $AENV
+  sed -i '/XPANEL_TELEGRAM_ENDPOINT\|XPANEL_ZALO_ENDPOINT\|XPANEL_CLOUDFLARE_ENDPOINT\|XPANEL_ALERT_INTERVAL\|XPANEL_GDRIVE_ENDPOINT/d' $ENVF $AENV
   systemctl restart xpanel-agent xpanel-api; api_up
-  xp_cleanup "alcust alother"
+  xp_cleanup "alcust alother" "Alert pkg"
   sql "DELETE FROM alert_channels" >/dev/null
   pkill -f fakedrive
   ip link del xpt0 2>/dev/null
@@ -70,9 +70,15 @@ expect "$(c cust POST /me/alerts/test '{"channel":"zalo","chat_id":"6ede9afa66b8
 told '.channel=="zalo" and (.text|contains("Tin nhắn thử"))' && ok "test message arrived" || bad "no test message"
 c admin PUT /me/alerts "{\"telegram\":{\"enabled\":true,\"token\":\"$TG\",\"chat_id\":\"888\"},\"zalo\":{\"enabled\":false,\"chat_id\":\"\"},\"events\":[\"site\",\"backup\"]}" >/dev/null
 
+echo "### impersonating"
+c admin POST /auth/impersonate "{\"user_id\":$U}" >/dev/null
+expect "$(c admin PUT /me/alerts '{"telegram":{"enabled":false,"chat_id":""},"zalo":{"enabled":false,"chat_id":""},"events":[]}')" 403 "channels cannot be changed while impersonating"
+expect "$(c admin PUT /me/cloudflare '{"token":"cf-test-token-0123456789"}')" 403 "nor can Cloudflare"
+c admin POST /auth/unimpersonate >/dev/null
+
 echo "### website down and back"
 sleep 8
-expect "$(count '.text|contains("example.com")')" 0 "healthy websites are silent"
+expect "$(count '.text|contains("không truy cập")')" 0 "healthy websites are silent"
 echo '<?php http_response_code(500);' > /home/alcust/www/down.example.com/index.php
 told '.channel=="telegram" and .chat=="777" and (.text|contains("không truy cập được") and contains("down.example.com: lỗi HTTP 500"))' && ok "Telegram told" || bad "Telegram not told"
 told '.channel=="zalo" and (.text|contains("down.example.com: lỗi HTTP 500"))' && ok "Zalo told" || bad "Zalo not told"
@@ -82,16 +88,44 @@ expect "$(count '.chat=="777" and (.text|contains("HTTP 500"))')" 1 "told only o
 echo '<?php echo "up";' > /home/alcust/www/down.example.com/index.php
 told '.chat=="777" and (.text|contains("hoạt động trở lại") and contains("down.example.com"))' && ok "recovery told" || bad "recovery not told"
 
+echo "### bot server down"
+pkill -f fakedrive; sleep 1
+echo '<?php http_response_code(503);' > /home/alcust/www/down.example.com/index.php
+sleep 7
+T0=$(date +%s%N); c cust GET /me/alerts >/dev/null; [ $(( ($(date +%s%N)-T0)/1000000 )) -lt 2000 ] && ok "the panel does not wait for it" || bad "panel slowed down"
+nohup /tmp/fakedrive -listen 127.0.0.1:9999 >/tmp/fakedrive.log 2>&1 &
+told '.chat=="777" and (.text|contains("down.example.com: lỗi HTTP 503"))' && ok "message delivered on a later try" || bad "message lost"
+echo '<?php echo "up";' > /home/alcust/www/down.example.com/index.php
+told '.chat=="777" and (.text|contains("hoạt động trở lại"))' && ok "recovery told" || bad "recovery not told"
+
+echo "### account disk space"
+c admin POST /packages '{"name":"Alert pkg","kind":"user","disk_mb":300,"max_sites":5,"max_mailboxes":5}' >/dev/null; P=$(jq .id /tmp/out)
+expect "$(c admin PATCH /users/$U/package "{\"package_id\":$P}")" 200 "300 MB package"
+c admin GET /system/info >/dev/null
+if [ "$(jq .quota_enabled /tmp/out)" = true ]; then
+  runuser -u alcust -- dd if=/dev/zero of=/home/alcust/tmp/big bs=1M count=280 status=none; sync
+  told '.chat=="777" and (.text|contains("sắp hết dung lượng") and contains("alcust: "))' && ok "account nearly full told" || bad "full account not told"
+  rm -f /home/alcust/tmp/big; sync
+  told '.chat=="777" and (.text|contains("đã đủ dung lượng"))' && ok "freed space told" || bad "freed space not told"
+else echo "SKIP disk (quota off)"; fi
+
 echo "### certificate about to expire"
 sql "UPDATE sites SET ssl_status='active', ssl_type='custom', ssl_expires_at=now()+interval '10 days' WHERE id=$S" >/dev/null
 told '.chat=="777" and (.text|contains("sắp hết hạn") and contains("shop.example.com: còn"))' && ok "expiry told" || bad "expiry not told"
 sleep 6; expect "$(count '.chat=="777" and (.text|contains("shop.example.com: còn"))')" 1 "told only once"
 sql "UPDATE sites SET ssl_status='none', ssl_type='', ssl_expires_at=NULL WHERE id=$S" >/dev/null
 
+expect "$(count '.chat=="888" and (.text|contains("sắp hết hạn"))')" 0 "alert types that are off stay silent"
+
 echo "### backup failure"
 sql "INSERT INTO tasks (user_id, type, target, payload) VALUES ($U,'backup.create','alcust','{\"user_id\":$U,\"kind\":\"manual\"}')" >/dev/null
 systemctl restart xpanel-api; api_up
 told '.chat=="777" and (.text|contains("Sao lưu thất bại"))' && ok "backup failure told" || bad "backup failure not told"
+c cust POST /backups/drive '{"client_id":"123-test.apps.googleusercontent.com","client_secret":"secret"}' >/dev/null
+for _ in $(seq 1 20); do c cust GET /backups/settings >/dev/null; [ "$(jq -r .connected /tmp/out)" = true ] && break; sleep 1; done
+c cust PUT /backups/settings '{"schedule":"off","hour":3,"keep":2,"passphrase":"correct horse battery staple"}' >/dev/null
+c cust POST /backups "{\"user_id\":$U}" >/dev/null; expect "$(task cust)" done "backup now works"
+told '.chat=="777" and (.text|contains("Sao lưu đã hoạt động trở lại"))' && ok "backup recovery told" || bad "backup recovery not told"
 
 echo "### Cloudflare"
 CF=cf-test-token-0123456789
@@ -140,6 +174,12 @@ if grep -q pebble $AENV; then
   echo | openssl s_client -connect 127.0.0.1:443 -servername any.shop.example.com 2>/dev/null | openssl x509 -noout -ext subjectAltName | grep -q 'DNS:\*.shop.example.com' && ok "served for any subdomain" || bad "wildcard certificate not served"
   expect "$(curl -sk -o /dev/null -w '%{http_code}' --resolve any.shop.example.com:443:127.0.0.1 https://any.shop.example.com/)" 200 "subdomain opens the website"
   curl -s $F/debug/dns | jq -e '.acme>=1 and ([.records[]|select(.name|startswith("_acme"))]|length==0)' >/dev/null && ok "challenge records removed" || { bad "challenge records"; curl -s $F/debug/dns; }
+  sql "UPDATE sites SET ssl_expires_at=now()+interval '5 days' WHERE id=$S" >/dev/null
+  Q="SELECT count(*) FROM tasks WHERE type='ssl.issue' AND status='done' AND user_id IS NULL AND target='shop.example.com'"
+  N=$(sql "$Q"); systemctl restart xpanel-api; api_up
+  for _ in $(seq 1 60); do [ "$(sql "$Q")" -gt "$N" ] && break; sleep 1; done
+  expect "$(( $(sql "$Q") - N ))" 1 "wildcard renewed on its own"
+  expect "$(sql "SELECT ssl_wildcard FROM sites WHERE id=$S")" t "still a wildcard after renewal"
   journalctl -u xpanel-agent -u xpanel-api --since -10min | grep -q "$CF\|good_token" && bad "a token is in the logs" || ok "no token in the logs"
   expect "$(c cust DELETE /sites/$S/ssl)" 200 "HTTPS off"
   grep -q '\*\.shop' /etc/nginx/conf.d/xpanel/alcust/shop.example.com.conf 2>/dev/null && bad "wildcard name left behind" || ok "wildcard name removed"
