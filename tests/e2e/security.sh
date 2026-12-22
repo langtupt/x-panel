@@ -135,7 +135,7 @@ if grep -q pebble /etc/xpanel/agent.env 2>/dev/null && pgrep -x pebble-linux >/d
   c admin PATCH /users/$O/status '{"status":"active"}' >/dev/null; login secb
 fi
 
-if [ -d /etc/postgresql ]; then
+if compgen -G "/etc/postgresql/*/customers" >/dev/null; then # installed from the Applications page
   echo "### PostgreSQL restore"
   expect "$(c seca POST /databases '{"name":"pg","password":"Db-Pass_12345!","engine":"postgresql"}')" 201 "create database"; PG=$(jq .id /tmp/out)
   pg() { PGPASSWORD='Db-Pass_12345!' psql -h 127.0.0.1 -p 5433 -U seca_pg -d seca_pg -Atqc "$1"; }
