@@ -190,6 +190,8 @@ db "SELECT count(*) FROM notifications WHERE kind='security'" | grep -qv '^0$' &
 echo "### break-in: what stays behind"
 ssh_from() { ip netns exec $NS sshpass -p "$2" ssh -b $NET.$1 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -o ConnectTimeout=5 gdssh@$NET.1 true 2>/dev/null; }
 F2B=$(systemctl is-active fail2ban); systemctl stop fail2ban 2>/dev/null
+# Addresses of an earlier run are in the journal and count as known.
+systemctl stop xpanel-agent; jq -c '.known_ips={}' $AGL/state.json > /tmp/st && cat /tmp/st > $AGL/state.json; systemctl start xpanel-agent; until_ok 20 $AG guard status; sleep 3
 ssh_from 80 Right-pw-1 && ok "test login works" || bad "test login"
 check 15 "login from a new address reported" has "guard_events WHERE event->>'kind'='ssh_login' AND event->>'ip'='$NET.80'"
 N=$(db "SELECT count(*) FROM guard_events WHERE event->>'ip'='$NET.80'")
