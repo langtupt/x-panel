@@ -67,7 +67,7 @@ func TestNginxConf(t *testing.T) {
 	c := agentproto.DefaultFirewall()
 	c.Allow = []string{"203.0.113.7"}
 	conf := nginxRateConf(c)
-	for _, want := range []string{"203.0.113.7 0;", "rate=30r/s", "burst=100", "limit_conn xp_conn 100"} {
+	for _, want := range []string{"203.0.113.7 0;", "rate=100r/s", "burst=300", "limit_conn xp_conn 300", "limit_req_log_level error;"} {
 		if !strings.Contains(conf, want) {
 			t.Errorf("nginx conf lacks %q", want)
 		}
@@ -78,6 +78,9 @@ func TestNginxConf(t *testing.T) {
 	}
 	if !strings.Contains(jailConf(agentproto.DefaultFirewall()), "banaction = xpanel") {
 		t.Error("fail2ban does not ban into the firewall")
+	}
+	if !strings.Contains(jailConf(agentproto.DefaultFirewall()), "maxretry = 1000\n") {
+		t.Error("flood ban threshold")
 	}
 	c = Defaults()
 	c.HTTPBurst = 0

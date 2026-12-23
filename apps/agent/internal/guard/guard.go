@@ -47,7 +47,7 @@ var (
 const (
 	probesToBan   = 8                // exploit probes of one address
 	probeWindow   = 10 * time.Minute //
-	rejectedToBan = 300              // rate-limited requests of one address in a minute
+	rejectedToBan = 1000             // rate-limited requests of one address in a minute; visitors can share one
 	floodRequests = 6000             // requests to one website in a minute …
 	floodSources  = 50               // … from this many addresses
 	failsBefore   = 5                // failed SSH logins that make a success suspicious
