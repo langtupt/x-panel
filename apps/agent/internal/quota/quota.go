@@ -34,7 +34,8 @@ func HomeMount() (mount string, enabled bool) {
 // uninstall removed the quota file, until the next reboot.
 func kernelOn(mount string) bool {
 	// Exits 1 when a quota is on.
-	out, _ := run.Output(context.Background(), "quotaon", "-p", "-u", mount)
+	// The answer is translated on servers set to another language.
+	out, _ := run.With(context.Background(), run.Opts{Env: []string{"LC_ALL=C"}}, "quotaon", "-p", "-u", mount)
 	return userQuotaOn(out)
 }
 

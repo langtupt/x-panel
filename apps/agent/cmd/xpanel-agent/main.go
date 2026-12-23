@@ -123,11 +123,14 @@ func main() {
 
 	srv := server.New(log)
 	watch := guard.New(log)
+	// Customers' cron jobs and applications are not here: the guard knows their
+	// units by what they run, and a customer could otherwise have an
+	// intruder's changes taken for the panel's.
 	srv.Around = func(action string, fn func()) {
 		switch action {
 		case agentproto.ActionAppsInstall, agentproto.ActionAppsRemove, agentproto.ActionPHPInstall, agentproto.ActionPHPManageApply,
-			agentproto.ActionPMAInstall, agentproto.ActionMalwareInstall, agentproto.ActionMalwareClamd, agentproto.ActionMailSync, agentproto.ActionCronSync,
-			agentproto.ActionSiteBuild, agentproto.ActionFirewallApply:
+			agentproto.ActionPMAInstall, agentproto.ActionMalwareInstall, agentproto.ActionMalwareClamd, agentproto.ActionMailSync,
+			agentproto.ActionFirewallApply:
 			watch.PanelAction(fn)
 		default:
 			fn()

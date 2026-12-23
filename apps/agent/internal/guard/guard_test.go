@@ -388,3 +388,36 @@ func TestEmit(t *testing.T) {
 		t.Fatal("repeat within the hour")
 	}
 }
+
+// Only what a panel action itself changed is taken over.
+func TestPanelAction(t *testing.T) {
+	oldState, oldRoot := stateDir, root
+	stateDir, root = t.TempDir(), t.TempDir()
+	defer func() { stateDir, root = oldState, oldRoot }()
+	put := func(name string) {
+		f := filepath.Join(root, "etc/cron.d", name)
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g := New(slog.New(slog.DiscardHandler))
+	g.base = newBaseline(collectQuick(root))
+	put("evil")
+	g.PanelAction(func() { put("panel") })
+	if _, ok := g.base.Items["cron:/etc/cron.d/panel"]; !ok {
+		t.Error("the panel's own change was not taken over", g.base.Items)
+	}
+	if _, ok := g.base.Items["cron:/etc/cron.d/evil"]; ok {
+		t.Error("an earlier change was hidden by a panel action")
+	}
+	func() {
+		defer func() { _ = recover() }()
+		g.PanelAction(func() { panic("x") })
+	}()
+	if g.busy.Load() != 0 {
+		t.Error("the guard stays blind after a panic")
+	}
+}
