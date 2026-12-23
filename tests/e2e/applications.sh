@@ -31,7 +31,8 @@ install_app() {
 web() {
  local domain=$1 want=$2
  for i in $(seq 1 30); do
-  if curl -s -H "Host: $domain" http://127.0.0.1 | grep -q "$want"; then return; fi
+  # Not "grep -q" on the pipe: it stops reading, and curl then fails on a big page.
+  if grep -q "$want" <<<"$(curl -s -H "Host: $domain" http://127.0.0.1)"; then return; fi
   sleep 1
  done
  echo "FAIL web $domain"; journalctl -u 'xpanel-app-*' -n 20 --no-pager; exit 1
