@@ -63,7 +63,7 @@ c admin PUT /firewall "$OLD" >/dev/null; systemctl restart xpanel-api; for _ in 
 expect "$(limits)" "[30,100,100]" "values set afterwards are kept"
 c admin PUT /firewall "$(echo "$CFG" | jq -c '.http_rate = 10 | .http_burst = 20')" >/dev/null; raise
 expect "$(limits | jq -c '.[0:2]')" "[10,20]" "tighter limits are kept"
-sleep 3; ip netns exec xpv curl -s --connect-timeout 3 --max-time 15 -H "Host: fw.example.com" -o /dev/null "http://198.18.0.1/?[1-3000]" 2>/dev/null
+sleep 3; timeout 15 ip netns exec xpv curl -s --connect-timeout 3 -H "Host: fw.example.com" -o /dev/null "http://198.18.0.1/?[1-3000]" 2>/dev/null
 for _ in $(seq 20); do f2b && break; sleep .5; done; f2b && ok "a real flood still gets the address banned" || bad "flood not banned"
 c admin POST /firewall/unban "{\"ip\":\"$VIS\"}" >/dev/null; fail2ban-client set nginx-limit-req unbanip "$VIS" >/dev/null 2>&1; net_down
 expect "$(c admin PUT /firewall "$CFG")" 200 "restore"
