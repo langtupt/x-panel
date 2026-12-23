@@ -39,6 +39,7 @@ class Handler(SimpleHTTPRequestHandler):
     task["status"]="done" if elapsed>9 else "running"
     task["log"]="Đang kiểm tra kho gói…\nĐã xác minh checksum.\nĐang cài đặt runtime…"+("\nHoàn tất thành công." if elapsed>9 else "")
    return self.send((task or {}) if path!="/api/tasks" else ([task] if task else []))
+  if path=="/api/databases":return self.send([dict(id=i,engine=e,user_id=2,username="shop",name=n,db_user=n,size_bytes=52428800*i,conns=c,conn_limit=l,created_at="2026-10-19T09:00:00Z") for i,e,n,c,l in [(1,"postgresql","shop_web",9,71),(2,"postgresql","shop_api",60,66),(3,"mariadb","shop_blog",0,14)]])
   if path=="/api/packages":return self.send(dict(packages=[],php_versions=["8.5","8.4","8.3"]))
   if path=="/api/sites":return self.send([dict(id=1,user_id=2,username="demo",domain="example.test",aliases=[],php_version="8.3",app_type="php",runtime="",env={},doc_root="",ssl_status="none",ssl_expires_at=None,created_at="2026-10-20T00:00:00Z")])
   if path=="/api/sites/1/php":return self.send(dict(config=dict(settings={},workers=0,request_timeout=0,slow_timeout=0),defaults=[dict(name="memory_limit",value="128M",kind="size"),dict(name="display_errors",value="0",kind="bool")]))

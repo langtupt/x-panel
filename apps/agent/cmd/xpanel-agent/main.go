@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"xpanel/apps/agent/internal/apps"
 	"xpanel/apps/agent/internal/backup"
 	"xpanel/apps/agent/internal/cron"
+	"xpanel/apps/agent/internal/dbshare"
 	"xpanel/apps/agent/internal/distro"
 	"xpanel/apps/agent/internal/files"
 	"xpanel/apps/agent/internal/firewall"
@@ -306,13 +308,27 @@ func main() {
 		if err != nil {
 			return nil, err
 		}
+		if res.Conns, err = mysqldb.Conns(ctx); err != nil {
+			log.Warn("MariaDB connections", "err", err)
+			res.Conns = map[string]agentproto.DBConns{}
+		}
 		if pg, err := pgdb.Sizes(ctx); err == nil {
 			for k, v := range pg {
 				res.Sizes[k] = v
 			}
+			conns, err := pgdb.Conns(ctx)
+			if err != nil {
+				log.Warn("PostgreSQL connections", "err", err)
+			}
+			for k, v := range conns {
+				res.Conns[k] = v
+			}
 		}
 		return res, nil
 	})
+	srv.Register(agentproto.ActionDBShare, server.Typed(func(ctx context.Context, p agentproto.DBShareParams) (any, error) {
+		return nil, errors.Join(mysqldb.Share(ctx, dbshare.ByEngine(p, "mariadb")), pgdb.Share(ctx, dbshare.ByEngine(p, "postgresql")))
+	}))
 	srv.Register(agentproto.ActionUserPassword, server.Typed(func(ctx context.Context, p agentproto.UserPasswordParams) (any, error) {
 		return nil, accounts.SetPassword(ctx, p.Username, p.Password)
 	}))

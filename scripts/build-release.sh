@@ -12,11 +12,11 @@ VERSION="${XPANEL_BUILD_VERSION:-$(git -C "$ROOT" describe --tags --exact-match 
 rm -rf "$OUT" && mkdir -p "$OUT/bin"
 
 echo "==> Go binaries ($ARCH, $VERSION)"
-cd "$ROOT"
+cd "$ROOT" # relative -o: Git Bash may leave /d/... unconverted for go on Windows
 for cmd in xpanel-api xpanel-agent; do
   app="${cmd#xpanel-}"
   GOOS=linux GOARCH="$ARCH" CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X xpanel/pkg/version.Version=$VERSION" \
-    -o "$OUT/bin/$cmd" "./apps/$app/cmd/$cmd"
+    -o "dist/xpanel-linux-$ARCH/bin/$cmd" "./apps/$app/cmd/$cmd"
 done
 
 echo "==> Web UI"

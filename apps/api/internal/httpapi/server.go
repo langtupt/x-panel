@@ -77,6 +77,7 @@ func (s *Server) Background(ctx context.Context) {
 	go s.accounts.RunExpiry(ctx)
 	go s.accounts.RunAlerts(ctx)
 	go s.accounts.RunGuard(ctx)
+	go s.accounts.RunDBShare(ctx)
 }
 
 func (s *Server) Handler() http.Handler {

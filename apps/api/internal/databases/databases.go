@@ -23,6 +23,9 @@ type Database struct {
 
 	// Filled from the agent, not stored.
 	SizeBytes *int64 `json:"size_bytes"`
+	// Open connections and how many are allowed now.
+	Conns     *int `json:"conns,omitempty"`
+	ConnLimit *int `json:"conn_limit,omitempty"`
 }
 
 var (

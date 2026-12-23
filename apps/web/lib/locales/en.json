@@ -1196,5 +1196,6 @@
   "nhập máy chủ MX của Microsoft 365, dạng congty-com.mail.protection.outlook.com": "enter the Microsoft 365 MX server, like company-com.mail.protection.outlook.com",
   "chỉ quản trị viên được chọn máy chủ thư khác": "only an administrator may choose another mail server",
   "đây là chính máy chủ này, hãy nhập máy chủ thư bên kia": "this is this server itself, enter the other mail server",
-  "nhà cung cấp không hợp lệ": "invalid provider"
+  "nhà cung cấp không hợp lệ": "invalid provider",
+  "Kết nối: {0}/{1}": "Connections: {0}/{1}"
 }

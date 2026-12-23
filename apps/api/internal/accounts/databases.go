@@ -58,6 +58,12 @@ func (s *Service) ListDatabases(ctx context.Context, actor *users.User) ([]datab
 		if n, ok := sizes.Sizes[list[i].Name]; ok {
 			list[i].SizeBytes = &n
 		}
+		if c, ok := sizes.Conns[list[i].DBUser]; ok {
+			list[i].Conns = &c.Used
+			if c.Limit > 0 {
+				list[i].ConnLimit = &c.Limit
+			}
+		}
 	}
 	return list, nil
 }
@@ -130,6 +136,7 @@ func (s *Service) CreateDatabase(ctx context.Context, actor *users.User, in Data
 		return nil, err
 	}
 	committed = true
+	s.wakeDBShare()
 	zero := int64(0)
 	d.SizeBytes = &zero
 	return d, nil
@@ -167,7 +174,11 @@ func (s *Service) DeleteDatabase(ctx context.Context, actor *users.User, id int6
 	if err := s.agent.Call(ctx, agentproto.ActionDBDelete, dbParams(owner.Username, d), nil); err != nil {
 		return nil, apperr.Agent(err)
 	}
-	return d, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	s.wakeDBShare()
+	return d, nil
 }
 
 // lockDBUsers locks or unlocks every MariaDB user of an account.

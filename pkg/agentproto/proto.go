@@ -34,6 +34,7 @@ const (
 	ActionDBPassword   = "db.password"   // DBParams (with Password)
 	ActionDBLock       = "db.lock"       // DBLockParams
 	ActionDBSizes      = "db.sizes"      // -> DBSizes
+	ActionDBShare      = "db.share"      // DBShareParams
 	ActionUserPassword = "user.password" // UserPasswordParams (SFTP login)
 	ActionFTPCreate    = "ftp.create"    // FTPParams (with Password)
 	ActionFTPPassword  = "ftp.password"  // FTPParams (with Password)
@@ -127,6 +128,26 @@ type DBLockParams struct {
 // DBSizes maps database name → size in bytes.
 type DBSizes struct {
 	Sizes map[string]int64 `json:"sizes"`
+	// By database user.
+	Conns map[string]DBConns `json:"conns,omitempty"`
+}
+
+// DBConns is how many connections a database user holds and may hold now.
+type DBConns struct {
+	Used  int `json:"used"`
+	Limit int `json:"limit"` // 0 = none
+}
+
+// DBShareParams lists every customer database, for dividing the connections
+// of each database server among them.
+type DBShareParams struct {
+	Users []DBShareUser `json:"users"`
+}
+
+type DBShareUser struct {
+	Engine string `json:"engine"`
+	Owner  string `json:"owner"`
+	User   string `json:"user"`
 }
 
 // PHPVersions the agent knows how to install and configure.

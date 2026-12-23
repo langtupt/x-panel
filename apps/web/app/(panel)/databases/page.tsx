@@ -471,6 +471,16 @@ export default function DatabasesPage() {
                   {translate(
                     d.size_bytes === null ? "—" : fmtBytes(d.size_bytes),
                   )}
+                  {d.conns !== undefined && (
+                    <div
+                      className={`text-xs ${d.conn_limit !== undefined && d.conns >= d.conn_limit * 0.8 ? "font-medium text-amber-600" : "text-slate-500"}`}
+                    >
+                      {translate("Kết nối: {0}/{1}", [
+                        String(d.conns),
+                        d.conn_limit === undefined ? "∞" : String(d.conn_limit),
+                      ])}
+                    </div>
+                  )}
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex justify-end gap-1.5">
