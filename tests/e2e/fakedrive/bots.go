@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Telegram and Zalo Bot at /tg and /zalo, Cloudflare at /cf (zone
@@ -145,6 +146,15 @@ func init() {
 		}
 		for _, p := range in.Posts {
 			addRecord(p)
+		}
+		// Done, but the answer is late or never arrives.
+		switch lose := cfLose; lose {
+		case "slow":
+			cfLose = ""
+			time.Sleep(4 * time.Second)
+		case "lost":
+			cfLose = ""
+			return cfError{502, "bad gateway"}
 		}
 		return map[string]any{}
 	})

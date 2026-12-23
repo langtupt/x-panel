@@ -34,6 +34,13 @@ const (
 	tunnelTarget   = "Cloudflare Tunnel"
 )
 
+// maxTunnelChange keeps one request well within the server's time limit: each
+// name takes a few calls to Cloudflare.
+const (
+	maxTunnelChange  = 50
+	tunnelChangeTime = 10 * time.Minute
+)
+
 // tunnelMu: a change reads Cloudflare's state, then writes it back.
 var tunnelMu sync.Mutex
 
@@ -609,6 +616,9 @@ func (s *Service) tunnelReady(ctx context.Context) (*tunnelRow, error) {
 // records that were not confirmed for replacement, nothing is changed and
 // those are returned.
 func (s *Service) PublishTunnel(ctx context.Context, in TunnelPublish) ([]TunnelConflict, error) {
+	if len(in.Hosts) > maxTunnelChange {
+		return nil, apperr.Invalid("mỗi lần chọn tối đa %d tên miền", maxTunnelChange)
+	}
 	if !tunnelMu.TryLock() {
 		return nil, errTunnelBusy
 	}
@@ -690,6 +700,11 @@ func (s *Service) PublishTunnel(ctx context.Context, in TunnelPublish) ([]Tunnel
 		return conflicts, nil
 	}
 
+	// From here on the administrator closing the page must not leave it half
+	// done: a DNS record could be gone without a note of what it was.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), tunnelChangeTime)
+	defer cancel()
+
 	// Ready to answer first, then DNS sends the visitors.
 	if panel != "" {
 		if err := s.agent.Call(ctx, agentproto.ActionTunnelUp, agentproto.TunnelParams{PanelHost: panel}, nil); err != nil {
@@ -707,15 +722,9 @@ func (s *Service) PublishTunnel(ctx context.Context, in TunnelPublish) ([]Tunnel
 		return nil, apperr.Invalid("%v", err)
 	}
 	for _, h := range want {
-		if !done[h.name] {
-			var del []string
-			for _, r := range h.replaced {
-				del = append(del, r.ID)
-			}
-			if err := c.Replace(ctx, h.zone, del, []cloudflare.Record{t.cname(h.name)}); err != nil {
-				s.settleTunnel(ctx, c, t, panel != "")
-				return nil, apperr.Invalid("%s: %v", h.name, err)
-			}
+		var del []string
+		for _, r := range h.replaced {
+			del = append(del, r.ID)
 		}
 		// Never record our own CNAME (proxy switched off by hand) as the
 		// state to go back to.
@@ -724,10 +733,30 @@ func (s *Service) PublishTunnel(ctx context.Context, in TunnelPublish) ([]Tunnel
 		if err != nil {
 			return nil, err
 		}
-		if _, err := s.pool.Exec(context.WithoutCancel(ctx), `INSERT INTO tunnel_hosts (hostname, panel, zone_id, replaced) VALUES ($1,$2,$3,$4)
+		// Noted before DNS changes, so the old records are never lost.
+		if _, err := s.pool.Exec(ctx, `INSERT INTO tunnel_hosts (hostname, panel, zone_id, replaced) VALUES ($1,$2,$3,$4)
 			ON CONFLICT (hostname) DO UPDATE SET panel=$2, zone_id=$3,
 				replaced = CASE WHEN $4::jsonb = '[]' THEN tunnel_hosts.replaced ELSE $4 END`, h.name, h.panel, h.zone, string(b)); err != nil {
+			s.settleTunnel(ctx, c, t, panel != "")
 			return nil, err
+		}
+		if done[h.name] {
+			continue
+		}
+		if err := c.Replace(ctx, h.zone, del, []cloudflare.Record{t.cname(h.name)}); err != nil {
+			// The answer may have been lost after Cloudflare did it. Only a
+			// name that surely does not point here is forgotten again.
+			cur, rerr := c.Records(ctx, h.zone, h.name)
+			if rerr == nil && t.pointsHere(addressRecords(cur)) {
+				continue
+			}
+			if rerr == nil && !slices.ContainsFunc(on, func(o tunnelHost) bool { return o.name == h.name }) {
+				if _, derr := s.pool.Exec(ctx, `DELETE FROM tunnel_hosts WHERE hostname=$1`, h.name); derr != nil {
+					s.log.Warn("cloudflare tunnel: undo", "err", derr)
+				}
+			}
+			s.settleTunnel(ctx, c, t, panel != "")
+			return nil, apperr.Invalid("%s: %v", h.name, err)
 		}
 	}
 	return conflicts, nil
@@ -754,6 +783,9 @@ func (s *Service) settleTunnel(ctx context.Context, c *cloudflare.Client, t *tun
 }
 
 func (s *Service) UnpublishTunnel(ctx context.Context, names []string) error {
+	if len(names) > maxTunnelChange {
+		return apperr.Invalid("mỗi lần chọn tối đa %d tên miền", maxTunnelChange)
+	}
 	if !tunnelMu.TryLock() {
 		return errTunnelBusy
 	}
@@ -762,6 +794,8 @@ func (s *Service) UnpublishTunnel(ctx context.Context, names []string) error {
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), tunnelChangeTime)
+	defer cancel()
 	return s.unpublish(ctx, t, names, true)
 }
 

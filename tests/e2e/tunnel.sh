@@ -136,6 +136,7 @@ echo "### publish"
 addrec() { curl -s -X POST $F/debug/dns -d "{\"type\":\"$2\",\"name\":\"$1\",\"content\":\"$3\",\"ttl\":1}"; }
 addrec shop.example.com A 198.51.100.7; addrec shop.example.com TXT 'v=spf1 -all'; addrec shop.example.com MX mx.example.com
 expect "$(c admin POST /tunnel/hosts '{"hosts":["nosite.example.com"]}')" 400 "a name without a website refused"
+expect "$(c admin POST /tunnel/hosts "{\"hosts\":$(seq 51 | jq -c -s 'map("h\(.).example.com")')}")" 400 "more than 50 names at once refused"
 expect "$(c admin POST /tunnel/hosts '{"hosts":["far.other.org"]}')" 400 "a name outside the account refused"
 expect "$(c admin POST /tunnel/hosts '{"hosts":["shop.example.com","node.example.com"]}')" 200 "publish two"
 expect "$(jq -c .conflicts /tmp/out)" '[{"hostname":"shop.example.com","current":["A 198.51.100.7"]}]' "asks about the record in the way"
@@ -168,6 +169,21 @@ expect "$(c admin POST /tunnel/hosts '{"hosts":["ssl.example.com"]}')" 400 "publ
 expect "$(c admin GET /tunnel)" 200 "the page still opens"
 expect "$(jq -r '(.error|length>0) and ([.hosts[]|select(.on)]|length==2)' /tmp/out)" true "with the error and the names"
 curl -s -X POST "$F/debug/cfdown?on=0"
+
+echo "### interrupted while DNS changes"
+addrec ssl.example.com A 198.51.100.8
+for how in slow lost; do
+  curl -s -X POST "$F/debug/cflose?how=$how"
+  curl -sk -m $([ $how = slow ] && echo 2 || echo 20) -b /tmp/admin -o /tmp/out "${H[@]}" $B/api/tunnel/hosts -d '{"hosts":["ssl.example.com"],"replace":["ssl.example.com"]}'
+  for _ in $(seq 12); do [ "$(c admin POST /tunnel/hosts '{"hosts":["ssl.example.com"]}')" = 200 ] && break; sleep 1; done
+  expect "$(dns ssl.example.com)" "CNAME $TGT" "$how: DNS points to the tunnel"
+  expect "$(rules | grep -c "ssl.example.com=$SVC")" 1 "$how: the tunnel serves it"
+  expect "$(sql "SELECT replaced->0->>'content' FROM tunnel_hosts WHERE hostname='ssl.example.com'")" 198.51.100.8 "$how: the old record is remembered"
+  expect "$(c admin POST /tunnel/hosts/remove '{"hosts":["ssl.example.com"]}')" 204 "$how: unpublish"
+  expect "$(dns ssl.example.com)" "A 198.51.100.8" "$how: the old record is back"
+done
+R=$(curl -s $F/debug/dns | jq -r '.records[]|select(.name=="ssl.example.com")|.id')
+curl -s -X DELETE -H "Authorization: Bearer $TOK" $F/cf/zones/z1/dns_records/$R >/dev/null
 
 echo "### rules made by hand, deleted websites"
 ID=${TGT%%.*}

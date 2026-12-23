@@ -10,6 +10,8 @@ import (
 // Cloudflare Tunnel: one tunnel per create call, their rules at GET
 // /debug/tunnels. GET /ready answers like cloudflared's status port.
 // POST /debug/cfdown?on=1 makes every Cloudflare call fail.
+// POST /debug/cflose?how=slow|lost: the next DNS change is made, but its answer
+// comes late or is an error.
 
 type cfError struct {
 	status int
@@ -25,6 +27,7 @@ type cfTunnel struct {
 var (
 	tunnels = map[string]*cfTunnel{}
 	cfDown  bool
+	cfLose  string // what happens to the answer of the next DNS change
 
 	tunnelSeq int
 )
@@ -84,6 +87,11 @@ func init() {
 		mu.Lock()
 		defer mu.Unlock()
 		cfDown = r.URL.Query().Get("on") == "1"
+	})
+	http.HandleFunc("POST /debug/cflose", func(_ http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		cfLose = r.URL.Query().Get("how")
 	})
 	http.HandleFunc("POST /debug/forget-tunnels", func(http.ResponseWriter, *http.Request) {
 		mu.Lock()
