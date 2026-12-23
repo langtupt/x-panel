@@ -145,7 +145,7 @@ Sites can override supported directives, request timeouts and slow-log threshold
 | Customer PostgreSQL | 127.0.0.1:5433, separate `customers` cluster | Adminer after installation |
 | Panel metadata | PostgreSQL main cluster, normally port 5432 | Internal use |
 
-Customer PostgreSQL access is restricted between accounts. Suspension locks database users and stops application services. Database names are unique across both engines. Shared databases do not currently have separate CPU/RAM limits per customer.
+Customer PostgreSQL access is restricted between accounts. Suspension locks database users and stops application services. Database names are unique across both engines. The connections of MariaDB and PostgreSQL are divided among the databases automatically (see `docs/TUNING.md`); shared databases do not currently have separate CPU/RAM limits per customer.
 
 ## Automatic server tuning
 

@@ -330,6 +330,8 @@ export interface Database {
   name: string;
   db_user: string;
   size_bytes: number | null;
+  conns?: number;
+  conn_limit?: number;
   created_at: string;
 }
 

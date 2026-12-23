@@ -18,8 +18,16 @@ profile khi đó dùng MariaDB 490 MB và PostgreSQL 122 MB. Trên CPU nhiều h
 kết nối tăng trong giới hạn RAM; trần MariaDB 200, PostgreSQL 96 cho panel và 200 cho cluster khách.
 Cluster khách được nhiều hơn vì mọi ứng dụng dùng chung một mức trần và mỗi ứng dụng
 Node.js thường giữ sẵn tới 10 kết nối. Nếu quản trị viên đã đặt `max_connections` cao
-hơn trong `90-xpanel-performance.conf` thì lần cập nhật sau giữ nguyên số đó. Chưa có
-giới hạn riêng từng khách: hãy đặt pool của các ứng dụng sao cho tổng thấp hơn mức trần.
+hơn trong `90-xpanel-performance.conf` thì lần cập nhật sau giữ nguyên số đó.
+
+Panel tự chia kết nối của MariaDB và cluster PostgreSQL khách cho mọi database, không cần đặt gì:
+mỗi 30 giây xem mức đang dùng rồi đặt lại giới hạn của từng tài khoản database. Một database được
+dùng phần đang trống, trừ chỗ để dành cho các khách và database khác (mỗi bên khoảng 1/5 mức trần,
+tổng tối đa một nửa phần trống), và luôn được mở ít nhất 10. Máy chỉ có một database thì nó được
+dùng gần hết. Kết nối đang mở không bị ngắt; chỉ kết nối mới vượt mức bị từ chối (`too many
+connections for role` hoặc `max_user_connections`). Mức hiện tại hiện ở trang Database. Giới hạn đặt
+tay bằng `ALTER ROLE`/`ALTER USER` sẽ bị ghi đè. Tổng sức chứa vẫn là `max_connections`: nếu nhiều
+ứng dụng cùng tăng đột ngột trong 30 giây thì vẫn có thể đầy, nên hãy giữ pool ở mức vừa phải.
 Các cache cố định có trần để không dành hết bộ nhớ máy lớn cho database.
 
 Đây là ngân sách khởi đầu, không phải giới hạn RAM cứng của database. Các kết nối,
