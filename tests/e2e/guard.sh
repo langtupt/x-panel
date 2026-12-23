@@ -171,7 +171,9 @@ def run(ip,n,page="index.php"):
         try:
             if k is None:k=http.client.HTTPConnection(net+'.1',80,timeout=5,source_address=(net+'.'+str(ip),0))
             k.request('GET','/%s?%d'%(page,i),headers={'Host':'gd.example.com'});k.getresponse().read()
-        except Exception:k=None
+        except Exception:
+            k=None
+            if n>1000:return # banned: nothing answers any more
 run(53,3000)
 t=[threading.Thread(target=run,args=(70+i,125,"busy.php")) for i in range(55)]
 [x.start() for x in t];[x.join() for x in t]
