@@ -14,6 +14,11 @@ xpanel_profile() {
   T_PG_CONNECTIONS=$((24 + cpu * 4)); ((T_PG_CONNECTIONS <= 96)) || T_PG_CONNECTIONS=96
   local pg_ram_cap=$((ram / 64)); ((pg_ram_cap >= 12)) || pg_ram_cap=12
   ((T_PG_CONNECTIONS <= pg_ram_cap)) || T_PG_CONNECTIONS=$pg_ram_cap
+  # Customers' applications share one cluster and each keeps a pool open
+  # (10 connections in most Node.js libraries), idle ones included: about 100
+  # at 8 GB, and never less than the panel's own cluster.
+  T_PG_CUSTOMERS=$((ram / 75)); ((T_PG_CUSTOMERS <= 200)) || T_PG_CUSTOMERS=200
+  ((T_PG_CUSTOMERS >= T_PG_CONNECTIONS)) || T_PG_CUSTOMERS=$T_PG_CONNECTIONS
   T_NGINX_CONNECTIONS=2048
   ((ram < 2048)) || T_NGINX_CONNECTIONS=4096
   ((ram < 8192)) || T_NGINX_CONNECTIONS=8192
@@ -123,7 +128,7 @@ EOF
 }
 
 xpanel_tune_postgres() {
-  local ver cluster port status owner rest dir conf backup existed target=${1:-}
+  local ver cluster port status owner rest dir conf backup existed connections current target=${1:-}
   while read -r ver cluster port status owner rest; do
     # Panel on 5432; the customer's separate cluster on 5433 also shares the host.
     [[ "$ver" =~ ^[0-9]+$ ]] || continue
@@ -133,12 +138,16 @@ xpanel_tune_postgres() {
     install -d -m 0755 "$dir"
     conf="$dir/90-xpanel-performance.conf"; backup=$(mktemp); existed=0
     if [ -f "$conf" ]; then cp -p "$conf" "$backup"; existed=1; fi
+    connections=$T_PG_CONNECTIONS; [ "$cluster" != customers ] || connections=$T_PG_CUSTOMERS
+    # An administrator may have raised it here: never lower it on an update.
+    current=$(sed -nE "s/^[[:space:]]*max_connections[[:space:]]*=[[:space:]]*'?([0-9]{1,5})'?.*/\1/p" "$backup" | tail -n 1)
+    ((10#${current:-0} <= connections)) || connections=$((10#$current))
     cat >"$conf" <<EOF
 # Managed by X-Panel: per-cluster budget, leaves RAM for MariaDB and apps.
 shared_buffers = '${T_PG_SHARED}MB'
 work_mem = '2MB'
 maintenance_work_mem = '32MB'
-max_connections = $T_PG_CONNECTIONS
+max_connections = $connections
 max_parallel_workers_per_gather = 0
 log_min_duration_statement = 2000
 EOF
@@ -203,6 +212,7 @@ MARIADB_BUFFER_MB=$T_MY_POOL
 MARIADB_MAX_CONNECTIONS=$T_MY_CONNECTIONS
 POSTGRES_SHARED_MB_PER_CLUSTER=$T_PG_SHARED
 POSTGRES_MAX_CONNECTIONS_PER_CLUSTER=$T_PG_CONNECTIONS
+POSTGRES_MAX_CONNECTIONS_CUSTOMERS=$T_PG_CUSTOMERS
 NGINX_WORKER_CONNECTIONS=$T_NGINX_CONNECTIONS
 PHP_OPCACHE_DEFAULT_MB=$T_OPCACHE
 EOF

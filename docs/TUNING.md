@@ -6,16 +6,20 @@ Không cần Docker hoặc chạy thêm một lệnh tối ưu riêng.
 
 ## Ngân sách mặc định
 
-| RAM / CPU | nginx connections/worker | MariaDB buffer / connections | PostgreSQL shared / connections mỗi cluster | OPcache mỗi PHP master |
+| RAM / CPU | nginx connections/worker | MariaDB buffer / connections | PostgreSQL shared mỗi cluster / connections panel / connections khách | OPcache mỗi PHP master |
 |---|---:|---:|---:|---:|
-| 1 GB / 1 CPU | 2048 | 128 MB / 16 | 32 MB / 16 | 32 MB |
-| 2 GB / 1 CPU | 4096 | 256 MB / 32 | 64 MB / 28 | 32 MB |
-| 4 GB / 1 CPU | 4096 | 512 MB / 32 | 128 MB / 28 | 32 MB |
-| 8 GB / 1 CPU | 8192 | 1024 MB / 32 | 256 MB / 28 | 64 MB |
+| 1 GB / 1 CPU | 2048 | 128 MB / 16 | 32 MB / 16 / 16 | 32 MB |
+| 2 GB / 1 CPU | 4096 | 256 MB / 32 | 64 MB / 28 / 28 | 32 MB |
+| 4 GB / 1 CPU | 4096 | 512 MB / 32 | 128 MB / 28 / 54 | 32 MB |
+| 8 GB / 1 CPU | 8192 | 1024 MB / 32 | 256 MB / 28 / 109 | 64 MB |
 
 RAM thực tế lấy từ `/proc/meminfo`, nên VPS bán dưới tên 4 GB có thể báo 3922 MB:
 profile khi đó dùng MariaDB 490 MB và PostgreSQL 122 MB. Trên CPU nhiều hơn, số
-kết nối tăng trong giới hạn RAM; trần MariaDB 200, PostgreSQL 96 mỗi cluster.
+kết nối tăng trong giới hạn RAM; trần MariaDB 200, PostgreSQL 96 cho panel và 200 cho cluster khách.
+Cluster khách được nhiều hơn vì mọi ứng dụng dùng chung một mức trần và mỗi ứng dụng
+Node.js thường giữ sẵn tới 10 kết nối. Nếu quản trị viên đã đặt `max_connections` cao
+hơn trong `90-xpanel-performance.conf` thì lần cập nhật sau giữ nguyên số đó. Chưa có
+giới hạn riêng từng khách: hãy đặt pool của các ứng dụng sao cho tổng thấp hơn mức trần.
 Các cache cố định có trần để không dành hết bộ nhớ máy lớn cho database.
 
 Đây là ngân sách khởi đầu, không phải giới hạn RAM cứng của database. Các kết nối,

@@ -58,6 +58,12 @@ B_PORT=$(curl -sk -b /tmp/isob "${H[@]}" $B/api/sites | jq -er --argjson id "$B_
 r=$(asphp isoa "echo @fsockopen('127.0.0.1', $B_PORT, \$e, \$s, 3) ? 'CONNECTED' : 'DENIED';"); expect "$r" DENIED "A cannot connect to B's app port $B_PORT"
 r=$(asphp isob "echo @fsockopen('127.0.0.1', $B_PORT, \$e, \$s, 3) ? 'CONNECTED' : 'DENIED';"); expect "$r" CONNECTED "B can reach its own app"
 expect "$(web bnode.iso.example.com /)" 200 "nginx still reaches B's app"
+# Closing a connection must not be refused: that left it half closed and made
+# later connections hang.
+refused() { nft list chain inet xpanel_apps guard | grep -oE 'counter packets [0-9]+' | grep -oE '[0-9]+'; }
+R1=$(refused); seq 600 | xargs -P 20 -I{} curl -s -m 5 -o /dev/null -H 'Host: bnode.iso.example.com' http://127.0.0.1/ || true; sleep 1
+expect "$(( $(refused) - R1 ))" 0 "no packet of nginx's own connections refused"
+expect "$(ss -Htan state last-ack "( sport = :$B_PORT )" | wc -l)" 0 "no half-closed connection left at the app"
 
 echo "### 3. Files through nginx symlinks"
 echo "B-SECRET" > /home/isob/www/b.iso.example.com/secret.txt; chown isob:isob /home/isob/www/b.iso.example.com/secret.txt

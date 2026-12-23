@@ -69,6 +69,10 @@ func collect(root string) ([]owned, error) {
 }
 
 // Render builds the nftables script that replaces the whole table atomically.
+//
+// Only the packet that opens a connection is checked. The last packets of a
+// closed one no longer belong to a process, so they carry no user: refusing
+// them left connections half closed, and a new one that got the same port hung.
 func Render(ports []owned, nginxUID string) string {
 	var set, own []string
 	seen := map[int]bool{}
@@ -96,7 +100,7 @@ table inet %[1]s {
 	}
 	chain output {
 		type filter hook output priority 0; policy accept;
-		oifname "lo" tcp dport @ports jump guard
+		oifname "lo" tcp dport @ports tcp flags & (syn | ack) == syn jump guard
 	}
 	chain guard {
 		meta skuid 0 accept

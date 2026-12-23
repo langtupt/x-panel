@@ -12,7 +12,7 @@ func TestRender(t *testing.T) {
 		"elements = { 10001, 10002 }",
 		"elements = { 10001 . 1000, 10002 . 1001 }",
 		"meta skuid 33 accept",
-		`oifname "lo" tcp dport @ports jump guard`,
+		`oifname "lo" tcp dport @ports tcp flags & (syn | ack) == syn jump guard`,
 		"reject with tcp reset",
 	} {
 		if !strings.Contains(s, want) {
