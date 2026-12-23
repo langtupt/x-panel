@@ -113,7 +113,7 @@ The catalog includes PHP, Composer, Node.js, Go, MariaDB, PostgreSQL, phpMyAdmin
 - Redis and Memcached use distribution packages and security updates; these may differ from the newest upstream versions.
 - Downloads are checked against published checksums where available. Adminer does not publish a project checksum.
 - Installation runs in the background with status and logs. One application installation task runs at a time.
-- Major MariaDB/PostgreSQL upgrades are not currently available through the interface.
+- The customer PostgreSQL cluster can be moved to a newer major version from the same page ([details in Vietnamese](docs/POSTGRESQL.md)). Major MariaDB upgrades are not available through the interface.
 
 Redis and Memcached are shared localhost services without per-customer data isolation. Use them with an appropriate trust model.
 

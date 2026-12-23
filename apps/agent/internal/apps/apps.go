@@ -226,6 +226,12 @@ func (c *Catalog) info(ctx context.Context, a app, wait bool) agentproto.AppInfo
 	switch a.info.ID {
 	case "php":
 		info.VersionLabels, info.InstalledLabels, info.Updates = phpLabels(ctx, info.Available, info.Installed)
+	case "postgresql":
+		// The databases can only be moved to a newer version.
+		if len(info.Installed) > 0 {
+			info.Available = pgNewer(info.Available, info.Installed[0])
+			info.Kept = pgKeptSizes(ctx)
+		}
 	case "nodejs":
 		info.VersionLabels, info.InstalledLabels, info.Updates = nodeLabels(info.Available, info.Installed)
 	}

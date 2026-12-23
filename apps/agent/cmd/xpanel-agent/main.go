@@ -115,9 +115,15 @@ func main() {
 		log.Error("php hosting defaults", "err", err)
 	}
 	// Customer PostgreSQL clusters of older releases trusted peer logins.
-	if err := apps.SecureCustomerCluster(context.Background()); err != nil {
-		log.Error("postgres customer hba", "err", err)
-	}
+	// An upgrade cut off by a reboot is settled first; it may take minutes.
+	go func() {
+		if _, err := apps.RecoverPGUpgrade(context.Background(), func(f string, a ...any) { log.Warn(fmt.Sprintf(f, a...)) }); err != nil {
+			log.Error("recover postgres upgrade", "err", err)
+		}
+		if err := apps.SecureCustomerCluster(context.Background()); err != nil {
+			log.Error("postgres customer hba", "err", err)
+		}
+	}()
 	// Adminer installed by older releases could connect to any host.
 	if err := apps.RefreshAdminer(); err != nil {
 		log.Error("adminer wrapper", "err", err)
@@ -158,8 +164,16 @@ func main() {
 	srv.Register(agentproto.ActionGuardSwitch, server.Typed(func(_ context.Context, p agentproto.GuardSwitchParams) (any, error) {
 		return watch.Switch(p)
 	}))
-	srv.Register(agentproto.ActionSystemReboot, func(ctx context.Context, _ json.RawMessage) (any, error) { return nil, sysinfo.Reboot(ctx) })
+	srv.Register(agentproto.ActionSystemReboot, func(ctx context.Context, _ json.RawMessage) (any, error) {
+		if apps.PGChanging() {
+			return nil, apps.ErrPGUpgrading
+		}
+		return nil, sysinfo.Reboot(ctx)
+	})
 	srv.Register(agentproto.ActionUpdateStart, server.Typed(func(ctx context.Context, p agentproto.UpdateParams) (any, error) {
+		if apps.PGChanging() { // the installer restarts the agent
+			return nil, apps.ErrPGUpgrading
+		}
 		return nil, selfupdate.Start(ctx, p.Version)
 	}))
 	srv.Register(agentproto.ActionUpdateStatus, func(ctx context.Context, _ json.RawMessage) (any, error) {
@@ -384,7 +398,11 @@ func main() {
 		return agentproto.AppList{Apps: catalog.List(ctx, p.Refresh)}, nil
 	}))
 	srv.Register(agentproto.ActionAppsInstall, server.Typed(func(ctx context.Context, p agentproto.AppInstallParams) (any, error) {
-		out, err := catalog.Install(ctx, p.ID, p.Version)
+		install := func() (string, error) { return catalog.Install(ctx, p.ID, p.Version) }
+		if p.Upgrade && p.ID == "postgresql" {
+			install = func() (string, error) { return catalog.UpgradePostgres(ctx, p.Version) }
+		}
+		out, err := install()
 		if err != nil {
 			return nil, fmt.Errorf("%w\n--- log ---\n%s", err, out)
 		}

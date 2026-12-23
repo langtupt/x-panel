@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"xpanel/apps/agent/internal/apps"
 	"xpanel/apps/agent/internal/fsutil"
 	"xpanel/pkg/agentproto"
 	"xpanel/pkg/validate"
@@ -121,6 +122,9 @@ func createDump(ctx context.Context, u *user.User, d agentproto.BackupDB, suffix
 	name := d.Name + "-" + now.Format("20060102-150405") + suffix + ".sql.gz"
 	part := "." + name + ".part"
 
+	if d.Engine == "postgresql" {
+		defer apps.PGWait()()
+	}
 	dump := dumpCommand(ctx, d)
 	var dumpErr bytes.Buffer
 	dump.Stderr = &dumpErr
@@ -153,7 +157,8 @@ func createDump(ctx context.Context, u *user.User, d agentproto.BackupDB, suffix
 		_, copyErr = io.Copy(gz, out)
 		copyErr = errors.Join(copyErr, gz.Close())
 		if copyErr != nil {
-			_ = dump.Process.Kill() // it may be blocked writing to us
+			_ = dump.Process.Kill()
+			_ = out.Close() // ends pg_dump below runuser, blocked writing to us
 		}
 		if err := dump.Wait(); err != nil {
 			copyErr = errors.Join(copyErr, fmt.Errorf("%v: %s", err, strings.TrimSpace(dumpErr.String())))
@@ -235,6 +240,7 @@ func RestoreDBDump(ctx context.Context, p agentproto.DBDumpParams) (agentproto.T
 		gz, err := gzip.NewReader(src)
 		if err != nil {
 			_ = reader.Process.Kill()
+			_ = out.Close()
 			_ = reader.Wait()
 			return agentproto.TaskLog{Log: log.String()}, fmt.Errorf("file .gz không hợp lệ: %w", err)
 		}
@@ -243,7 +249,10 @@ func RestoreDBDump(ctx context.Context, p agentproto.DBDumpParams) (agentproto.T
 	fmt.Fprintf(&log, "Nhập %s vào %s (%s)…\n", p.File, p.DB.Name, p.DB.Engine)
 	importErr := importDB(ctx, u, p.DB, src)
 	if importErr != nil {
+		// Killing runuser leaves cat blocked on a full pipe, and Wait would
+		// wait for it for ever.
 		_ = reader.Process.Kill()
+		_ = out.Close()
 	} else {
 		_, _ = io.Copy(io.Discard, out)
 	}

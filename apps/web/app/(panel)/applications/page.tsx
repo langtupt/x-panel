@@ -3,7 +3,14 @@ import { localeTag } from "@/lib/i18n";
 import { t as translate } from "@/lib/i18n";
 
 import { useCallback, useEffect, useState } from "react";
-import { api, errMsg, isOpen, type AppInfo, type Task } from "@/lib/api";
+import {
+  api,
+  errMsg,
+  fmtBytes,
+  isOpen,
+  type AppInfo,
+  type Task,
+} from "@/lib/api";
 import { ErrorBox } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -56,8 +63,17 @@ function AppCard({
 }) {
   const available = app.available ?? [],
     installed = app.installed ?? [];
-  const [version, setVersion] = useState(available[0] ?? "");
-  const selected = available.includes(version) ? version : (available[0] ?? "");
+  // The customers' PostgreSQL is one server: another version is an upgrade
+  // of it, never offered by default.
+  const inUse = app.id === "postgresql" ? (installed[0] ?? "") : "";
+  const kept = Object.entries(app.kept ?? {});
+  const [version, setVersion] = useState("");
+  const selected = available.includes(version)
+    ? version
+    : available.includes(inUse)
+      ? inUse
+      : (available[0] ?? "");
+  const upgrade = !!inUse && !!selected && selected !== inUse;
   // Only offer the patch update when the agent found a newer patch release.
   const update = installed.includes(selected) && !!app.updates?.[selected];
   const Icon =
@@ -133,6 +149,31 @@ function AppCard({
             )}
           </div>
         </div>
+        {kept.map(([v, bytes]) => (
+          <div
+            key={v}
+            className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2 text-xs"
+          >
+            <span>
+              {translate("Dữ liệu cũ {0} {1} · {2}", [
+                app.name,
+                v,
+                fmtBytes(bytes),
+              ])}
+            </span>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-7 text-destructive"
+              disabled={busy}
+              title={translate("Xóa dữ liệu cũ {0} {1}", [app.name, v])}
+              aria-label={translate("Xóa dữ liệu cũ {0} {1}", [app.name, v])}
+              onClick={() => select(app, v, true)}
+            >
+              <Trash2 className="size-3.5" />
+            </Button>
+          </div>
+        ))}
         <ErrorBox msg={app.error ?? ""} />
       </div>
       <div className="space-y-3 border-t bg-muted/15 p-4">
@@ -154,6 +195,9 @@ function AppCard({
               {available.map((v) => (
                 <option key={v} value={v}>
                   {translate(displayVersion(app.version_labels?.[v] ?? v))}
+                  {inUse
+                    ? ` (${v === inUse ? translate("đang dùng") : translate("nâng cấp")})`
+                    : ""}
                 </option>
               ))}
             </select>
@@ -167,19 +211,21 @@ function AppCard({
               }
               onClick={() => select(app, selected)}
             >
-              {update ? <RefreshCw /> : <Download />}
+              {update || upgrade ? <RefreshCw /> : <Download />}
               {translate(
-                update
-                  ? translate("Cập nhật bản vá {0}", [
-                      displayVersion(app.updates?.[selected] ?? ""),
-                    ])
-                  : installed.includes(selected)
-                    ? translate(
-                        app.updates
-                          ? "Đã là bản vá mới nhất"
-                          : "Đã cài phiên bản này",
-                      )
-                    : translate("Cài đặt ứng dụng"),
+                upgrade
+                  ? translate("Nâng cấp lên {0} {1}", [app.name, selected])
+                  : update
+                    ? translate("Cập nhật bản vá {0}", [
+                        displayVersion(app.updates?.[selected] ?? ""),
+                      ])
+                    : installed.includes(selected)
+                      ? translate(
+                          app.updates
+                            ? "Đã là bản vá mới nhất"
+                            : "Đã cài phiên bản này",
+                        )
+                      : translate("Cài đặt ứng dụng"),
               )}
             </Button>
           </>
@@ -287,7 +333,7 @@ export default function ApplicationsPage() {
         `/apps/${app.id}/${remove ? "remove" : "install"}`,
         {
           method: "POST",
-          body: { version },
+          body: { version, upgrade: upgrading },
         },
       );
       setTasks((cur) => [task, ...cur]);
@@ -297,6 +343,13 @@ export default function ApplicationsPage() {
       setSending(false);
     }
   }
+  const deletingOld =
+    !!selection?.remove && selection.version in (selection.app.kept ?? {});
+  const upgrading =
+    !!selection &&
+    !selection.remove &&
+    selection.app.id === "postgresql" &&
+    selection.app.installed.length > 0;
   const patching =
     !!selection &&
     !selection.remove &&
@@ -450,26 +503,38 @@ export default function ApplicationsPage() {
               <Download className="size-5" />
             </div>
             <DialogTitle>
-              {selection?.remove
-                ? translate("Gỡ cài đặt")
-                : patching
-                  ? translate("Cập nhật bản vá")
-                  : translate("Cài đặt")}{" "}
+              {deletingOld
+                ? translate("Xóa dữ liệu cũ của")
+                : selection?.remove
+                  ? translate("Gỡ cài đặt")
+                  : upgrading
+                    ? translate("Nâng cấp")
+                    : patching
+                      ? translate("Cập nhật bản vá")
+                      : translate("Cài đặt")}{" "}
               {translate(selection?.app.name)}?
             </DialogTitle>
             <DialogDescription>
               {translate(
-                selection?.remove
+                deletingOld
                   ? translate(
-                      "Phiên bản đã chọn sẽ được gỡ khỏi máy chủ. Website đang sử dụng phiên bản này phải được chuyển sang phiên bản khác trước.",
+                      "Bản dữ liệu giữ lại từ trước lần nâng cấp sẽ bị xóa vĩnh viễn, không khôi phục được. Database đang chạy không bị ảnh hưởng. Chỉ xóa khi website đã chạy ổn định trên phiên bản mới.",
                     )
-                  : patching
+                  : upgrading
                     ? translate(
-                        "Phiên bản đang cài sẽ được nâng lên bản vá mới nhất (cả các extension của dòng này). Website đang chạy được khởi động lại dịch vụ, cấu hình được giữ nguyên.",
+                        "Mọi website dùng PostgreSQL sẽ mất kết nối database trong lúc chuyển dữ liệu, từ dưới một phút đến lâu hơn nếu dữ liệu lớn. Hãy tạo snapshot và chọn lúc vắng khách. Tên, cổng và mật khẩu database giữ nguyên. Dữ liệu cũ được giữ lại; nếu có lỗi, hệ thống tự quay về phiên bản cũ. Kiểm tra trước rằng ứng dụng hỗ trợ phiên bản mới, vì sau khi nâng cấp không thể hạ xuống.",
                       )
-                    : translate(
-                        "Ứng dụng sẽ được cài trên máy chủ. Bạn có thể theo dõi trạng thái và nhật ký trong popup tác vụ.",
-                      ),
+                    : selection?.remove
+                      ? translate(
+                          "Phiên bản đã chọn sẽ được gỡ khỏi máy chủ. Website đang sử dụng phiên bản này phải được chuyển sang phiên bản khác trước.",
+                        )
+                      : patching
+                        ? translate(
+                            "Phiên bản đang cài sẽ được nâng lên bản vá mới nhất (cả các extension của dòng này). Website đang chạy được khởi động lại dịch vụ, cấu hình được giữ nguyên.",
+                          )
+                        : translate(
+                            "Ứng dụng sẽ được cài trên máy chủ. Bạn có thể theo dõi trạng thái và nhật ký trong popup tác vụ.",
+                          ),
               )}
             </DialogDescription>
           </DialogHeader>
@@ -498,11 +563,15 @@ export default function ApplicationsPage() {
               onClick={install}
             >
               <Download />
-              {selection?.remove
-                ? translate("Xác nhận gỡ cài đặt")
-                : patching
-                  ? translate("Xác nhận cập nhật")
-                  : translate("Xác nhận cài đặt")}
+              {deletingOld
+                ? translate("Xóa vĩnh viễn")
+                : upgrading
+                  ? translate("Xác nhận nâng cấp")
+                  : selection?.remove
+                    ? translate("Xác nhận gỡ cài đặt")
+                    : patching
+                      ? translate("Xác nhận cập nhật")
+                      : translate("Xác nhận cài đặt")}
             </Button>
           </div>
         </DialogContent>

@@ -52,7 +52,9 @@ install_app nodejs 24
 req GET /apps
 GV=$(jq -r '.apps[]|select(.id=="go")|.available[0]' /tmp/apps-response)
 install_app go "$GV"
-install_app postgresql 18
+# The server may already run a newer version for its customers.
+req GET /apps
+install_app postgresql "$(jq -r '.apps[]|select(.id=="postgresql")|.installed[0] // "18"' /tmp/apps-response)"
 req GET /apps
 install_app composer "$(jq -r '.apps[]|select(.id=="composer")|.available[0]' /tmp/apps-response)"
 req POST /packages '{"name":"Apps acceptance '"$(date +%s)"'","kind":"user","disk_mb":2500,"max_sites":10,"max_dbs":4,"cpu_pct":100,"mem_mb":2048}' 201

@@ -1197,5 +1197,15 @@
   "chỉ quản trị viên được chọn máy chủ thư khác": "only an administrator may choose another mail server",
   "đây là chính máy chủ này, hãy nhập máy chủ thư bên kia": "this is this server itself, enter the other mail server",
   "nhà cung cấp không hợp lệ": "invalid provider",
-  "Kết nối: {0}/{1}": "Connections: {0}/{1}"
+  "Kết nối: {0}/{1}": "Connections: {0}/{1}",
+  "Dữ liệu cũ {0} {1} · {2}": "Old {0} {1} data · {2}",
+  "Xóa dữ liệu cũ {0} {1}": "Delete old {0} {1} data",
+  "đang dùng": "in use",
+  "nâng cấp": "upgrade",
+  "Nâng cấp": "Upgrade",
+  "Nâng cấp lên {0} {1}": "Upgrade to {0} {1}",
+  "Xóa dữ liệu cũ của": "Delete the old data of",
+  "Xác nhận nâng cấp": "Confirm upgrade",
+  "Bản dữ liệu giữ lại từ trước lần nâng cấp sẽ bị xóa vĩnh viễn, không khôi phục được. Database đang chạy không bị ảnh hưởng. Chỉ xóa khi website đã chạy ổn định trên phiên bản mới.": "The data kept from before the upgrade will be permanently deleted and cannot be recovered. The running databases are not affected. Delete it only once the websites run well on the new version.",
+  "Mọi website dùng PostgreSQL sẽ mất kết nối database trong lúc chuyển dữ liệu, từ dưới một phút đến lâu hơn nếu dữ liệu lớn. Hãy tạo snapshot và chọn lúc vắng khách. Tên, cổng và mật khẩu database giữ nguyên. Dữ liệu cũ được giữ lại; nếu có lỗi, hệ thống tự quay về phiên bản cũ. Kiểm tra trước rằng ứng dụng hỗ trợ phiên bản mới, vì sau khi nâng cấp không thể hạ xuống.": "Every website using PostgreSQL loses its database connection while the data is moved: under a minute, or longer for large databases. Take a snapshot and pick a quiet time. Database names, port and passwords stay the same. The old data is kept; if anything fails, the system goes back to the old version by itself. Check first that your applications support the new version, because it cannot be downgraded afterwards."
 }

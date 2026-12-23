@@ -413,6 +413,8 @@ API cũ /api/php và /api/phpmyadmin vẫn tương thích.
   được migration sang mariadb. PostgreSQL khách hàng ở 127.0.0.1:5433 trong cluster
   customers, tách khỏi database panel; quản trị qua /adminer/ sau khi cài Adminer.
   MariaDB dùng localhost:3306 và /phpmyadmin/. Tên database vẫn duy nhất giữa hai engine.
+- Chuyển PostgreSQL của khách lên phiên bản chính mới hơn ngay tại trang Applications, xem
+  [docs/POSTGRESQL.md](docs/POSTGRESQL.md); API cần thêm "upgrade":true.
 - Website hỗ trợ html, php, laravel, nodejs, nextjs, go. Cài runtime cần dùng trong
   Applications trước. PHP/Laravel chọn php_version; Node.js/Go chọn runtime
   (để trống: mới nhất đã cài). Laravel dùng document root public.

@@ -395,6 +395,8 @@ type AppInfo struct {
 	// installing it again would bring ("8.3" → "8.3.27-1+0~…"). Lines that are
 	// already on the newest patch are absent.
 	Updates map[string]string `json:"updates,omitempty"`
+	// Kept is the data of older versions left behind by an upgrade: version → bytes.
+	Kept map[string]int64 `json:"kept,omitempty"`
 }
 
 type AppListParams struct {
@@ -408,6 +410,7 @@ type AppList struct {
 type AppInstallParams struct {
 	ID      string `json:"id"`
 	Version string `json:"version"`
+	Upgrade bool   `json:"upgrade,omitempty"` // PostgreSQL: move the databases to Version
 }
 
 const (
