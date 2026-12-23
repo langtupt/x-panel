@@ -37,8 +37,11 @@ const (
 	maxEvents  = 1000
 )
 
-// stateDir is a variable for the tests.
-var stateDir = "/var/lib/xpanel/guard"
+// Variables for the tests.
+var (
+	stateDir = "/var/lib/xpanel/guard"
+	root     = "/"
+)
 
 // Thresholds.
 const (
@@ -300,24 +303,40 @@ func (g *Guard) Accept(p agentproto.GuardAcceptParams) (any, error) {
 
 // PanelAction runs fn, a panel action that installs or configures
 // something: what it changed is not an attack. Keys, accounts and the preload
-// file are never taken over this way: the panel does not touch them.
+// file are never taken over this way: the panel does not touch them. What
+// was already different before fn ran is not the panel's work either and
+// stays to be reported.
 func (g *Guard) PanelAction(fn func()) {
-	g.busy.Add(1)
-	fn()
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.busy.Add(-1)
-	g.adopt("unit", "cron", "sshd", "startup")
+	watching := g.base != nil
+	g.mu.Unlock()
+	before := map[string]string{}
+	if watching {
+		before = collectQuick(root)
+	}
+	g.busy.Add(1)
+	defer func() { // also when fn panics
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		g.busy.Add(-1)
+		if watching {
+			g.adopt(before, "unit", "cron", "sshd", "startup")
+		}
+	}()
+	fn()
 }
 
-// adopt takes the current state of these classes into the baseline, except
-// what was already reported.
-func (g *Guard) adopt(classes ...string) {
+// adopt takes what changed in these classes since before into the baseline,
+// except what was already reported.
+func (g *Guard) adopt(before map[string]string, classes ...string) {
 	if g.base == nil {
 		return
 	}
-	for k, v := range collectQuick("/") {
+	for k, v := range collectQuick(root) {
 		class, _, _ := strings.Cut(k, ":")
+		if old, ok := before[k]; ok && old == v {
+			continue
+		}
 		if _, told := g.st.Reported[k]; !told && slices.Contains(classes, class) {
 			g.base.Items[k] = v
 		}
@@ -419,7 +438,7 @@ func (g *Guard) Run(ctx context.Context) {
 	if g.base != nil && g.base.Version != version.Version {
 		// The panel was updated.
 		g.base.Version = version.Version
-		g.adopt("unit", "cron", "sshd", "startup", "panel")
+		g.adopt(nil, "unit", "cron", "sshd", "startup", "panel")
 	}
 	g.mu.Unlock()
 	tick := time.NewTicker(fast)
@@ -794,6 +813,9 @@ func (g *Guard) slowRound(ctx context.Context, deep bool) {
 		class, _, _ := strings.Cut(c.key, ":")
 		if (g.busy.Load() > 0 || g.adopted.After(start)) && (class == "unit" || class == "cron" || class == "sshd" || class == "startup") {
 			continue // looked at again when the panel is done
+		}
+		if _, path, _ := strings.Cut(c.key, ":"); class == "unit" && ours(path) {
+			continue // a customer's job or application, half written before
 		}
 		// Accepted or taken over by a panel change in the meantime.
 		if v, ok := g.base.Items[c.key]; ok && v == c.now {

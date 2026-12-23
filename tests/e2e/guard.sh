@@ -215,6 +215,8 @@ printf '[Service]\nExecStart=/usr/bin/sleep 9999\n[Install]\nWantedBy=multi-user
 systemctl daemon-reload; systemctl enable --now xp-evil.service 2>/dev/null
 echo '# nothing' > /etc/cron.d/xp-evil
 cp /usr/bin/true /usr/local/bin/xp-suid; chmod 4755 /usr/local/bin/xp-suid
+# A customer saving a cron job must not hide them.
+c cust POST /cron '{"schedule":"*/7 * * * *","command":"true"}' >/dev/null
 change() { has "guard_events WHERE event->>'kind'='change' AND event->>'key' LIKE '$1'"; }
 check 40 "new SSH key reported" change "sshkey:root:$FP"
 check 40 "new service reported" change "unit:%xp-evil.service"

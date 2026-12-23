@@ -296,7 +296,7 @@ fi
 QUOTA_ON=1
 findmnt -n -o OPTIONS --target /home | grep -qE '(^|,)(usrquota|quota|uquota|usrjquota=[^,]*)(,|$)' || QUOTA_ON=0
 # The option can still be mounted after a full uninstall, without a quota file.
-grep -q '^user quota on .* is on' <<<"$(quotaon -p -u "$(findmnt -n -o TARGET --target /home)" 2>/dev/null || true)" || QUOTA_ON=0
+grep -q '^user quota on .* is on' <<<"$(LC_ALL=C quotaon -p -u "$(findmnt -n -o TARGET --target /home)" 2>/dev/null || true)" || QUOTA_ON=0
 
 LOCAL_IP="$(hostname -I | awk '{print $1}')"
 PUBLIC_IP="$(curl -4 -fsS -m 4 https://api.ipify.org 2>/dev/null | grep -E '^[0-9.]+$' || true)"
