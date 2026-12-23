@@ -20,6 +20,13 @@ import (
 
 const table = "xpanel_apps"
 
+// cloudflared's status port also shows its configuration and profiler, so it
+// is kept from customers too. The user exists only while the tunnel is on.
+const (
+	TunnelUser        = "xpanel-tunnel"
+	TunnelMetricsPort = 8895 // 8891-8894: mail filters
+)
+
 var mu sync.Mutex
 
 // PortsFile is where siteapp records an account's application ports.
@@ -47,6 +54,9 @@ func collect(root string) ([]owned, error) {
 		return nil, err
 	}
 	var out []owned
+	if u, err := user.Lookup(TunnelUser); err == nil {
+		out = append(out, owned{port: TunnelMetricsPort, uid: u.Uid})
+	}
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue

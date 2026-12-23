@@ -64,6 +64,8 @@ func (s *Service) RegisterTasks(q *tasks.Queue) {
 	q.Handle(TaskPMAInstall, s.runPMAInstall)
 	q.Handle(TaskDBDump, s.runDBDump)
 	q.Handle(TaskDBRestore, s.runDBRestore)
+	q.Handle(TaskTunnelUp, s.runTunnelUp)
+	q.Handle(TaskTunnelDown, s.runTunnelDown)
 }
 
 // syncWeb pushes the account's complete site list to the agent. Run it

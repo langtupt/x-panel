@@ -30,6 +30,20 @@ const (
 	LogDir   = "/var/log/nginx/xpanel"
 )
 
+const (
+	// TunnelState exists only while the Cloudflare Tunnel is on: without it
+	// websites are configured exactly as on a server that never used one.
+	TunnelState  = "/etc/xpanel/tunnel.json"
+	TunnelSocket = "/run/xpanel-tunnel/nginx.sock"
+)
+
+func tunnelSocket() string {
+	if exists(TunnelState) {
+		return TunnelSocket
+	}
+	return ""
+}
+
 func CertFiles(domain string) (cert, key string) {
 	dir := filepath.Join(CertBase, domain)
 	return filepath.Join(dir, "fullchain.pem"), filepath.Join(dir, "privkey.pem")
@@ -257,7 +271,7 @@ func (s *Syncer) syncVhosts(ctx context.Context, p agentproto.WebSyncParams, hom
 			root = filepath.Join(root, site.DocRoot)
 		}
 		v := vhostData{Username: p.Username, Domain: site.Domain, Root: root, Suspended: p.Suspended, Expired: p.Suspended && p.SuspendReason == "expired", OverBandwidth: p.OverBandwidth,
-			Names: strings.Join(append([]string{site.Domain}, site.Aliases...), " "), ACMERoot: ACMERoot, LogDir: LogDir}
+			Names: strings.Join(append([]string{site.Domain}, site.Aliases...), " "), ACMERoot: ACMERoot, LogDir: LogDir, Tunnel: tunnelSocket()}
 		if site.Wildcard {
 			// Other websites on a subdomain have exact names, which nginx prefers.
 			v.Names += " *." + site.Domain

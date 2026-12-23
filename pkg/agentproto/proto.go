@@ -843,3 +843,29 @@ type UpdateStatus struct {
 
 // HTTPLimits returns the per-IP HTTP limits, for comparing.
 func (c FirewallConfig) HTTPLimits() [3]int { return [3]int{c.HTTPRate, c.HTTPBurst, c.HTTPConn} }
+
+// Cloudflare Tunnel (package tunnel in the agent). Off unless an
+// administrator turns it on.
+const (
+	ActionTunnelUp     = "tunnel.up"     // TunnelParams -> TaskLog: install and start, or change
+	ActionTunnelDown   = "tunnel.down"   // stop cloudflared; websites leave the tunnel at their next web.sync
+	ActionTunnelPurge  = "tunnel.purge"  // -> TaskLog: remove everything, once no website uses it
+	ActionTunnelStatus = "tunnel.status" // -> TunnelStatus
+
+	// TunnelService is what cloudflared forwards visitors to.
+	TunnelService = "unix:/run/xpanel-tunnel/nginx.sock"
+)
+
+type TunnelParams struct {
+	Token     string `json:"token,omitempty"`      // connector token; empty keeps the current one
+	PanelHost string `json:"panel_host,omitempty"` // also publish the panel under this name
+	Install   bool   `json:"install,omitempty"`    // install or update cloudflared
+}
+
+type TunnelStatus struct {
+	On          bool   `json:"on"`
+	Version     string `json:"version"`
+	Active      bool   `json:"active"`      // the service runs
+	Connections int    `json:"connections"` // to Cloudflare's edge, 4 when healthy
+	Log         string `json:"log"`         // last lines, only while not connected
+}

@@ -24,6 +24,7 @@ import {
   BrickWall,
   ChevronRight,
   Clock3,
+  CloudCog,
   Database,
   FileCode2,
   FolderOpen,
@@ -146,6 +147,13 @@ const NAV: NavItem[] = [
     label: "Tường lửa",
     roles: ["admin"],
     icon: BrickWall,
+    group: "Quản lý",
+  },
+  {
+    href: "/tunnel/",
+    label: "Cloudflare Tunnel",
+    roles: ["admin"],
+    icon: CloudCog,
     group: "Quản lý",
   },
   {

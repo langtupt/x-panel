@@ -138,6 +138,19 @@ say "Removing panel files, configuration and panel database"
 
 rm -f /etc/nginx/conf.d/xpanel-panel.conf /etc/nginx/conf.d/xpanel-webmail.conf /etc/nginx/conf.d/xpanel-dbtools.conf \
       /etc/nginx/conf.d/00-xpanel-tuning.conf /etc/nginx/conf.d/xpanel-ratelimit.conf /etc/nginx/conf.d/xpanel-guard.conf /etc/nginx/conf.d/xpanel-default.conf
+# Cloudflare Tunnel, only where it was turned on. cloudflared goes if the panel
+# brought it and no service of the administrator's runs it.
+if [ -f /etc/xpanel/tunnel.json ]; then
+  echo "  Cloudflare Tunnel was on: delete the tunnel and its CNAME records in the Cloudflare dashboard."
+fi
+rm -f /etc/nginx/conf.d/xpanel-tunnel.conf /etc/systemd/system/nginx.service.d/xpanel-tunnel.conf /etc/tmpfiles.d/xpanel-tunnel.conf \
+      /etc/xpanel/tunnel.json /etc/xpanel/tunnel.env
+rm -rf /run/xpanel-tunnel
+q userdel xpanel-tunnel
+if [ -f /etc/apt/sources.list.d/xpanel-cloudflared.list ]; then
+  systemctl cat cloudflared.service >/dev/null 2>&1 || q env DEBIAN_FRONTEND=noninteractive apt-get purge -y -q cloudflared
+  rm -f /etc/apt/sources.list.d/xpanel-cloudflared.list /usr/share/keyrings/xpanel-cloudflared.gpg
+fi
 # Give the package its default site back when nginx stays installed.
 if [ -f /etc/nginx/sites-available/default ] && [ ! -e /etc/nginx/sites-enabled/default ]; then
   ln -s /etc/nginx/sites-available/default /etc/nginx/sites-enabled/default

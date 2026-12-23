@@ -71,6 +71,7 @@ function title(op: Operation) {
   if (op.path.includes("/build"))
     return translate("Build & khởi động lại website");
   if (op.path.startsWith("/guard")) return translate("Bảo vệ hệ thống (AI)");
+  if (op.path.startsWith("/tunnel")) return "Cloudflare Tunnel";
   if (op.path.startsWith("/me/alerts")) return translate("Cảnh báo");
   if (op.path.startsWith("/me/cloudflare") || op.path.endsWith("/dns"))
     return "Cloudflare";

@@ -285,6 +285,8 @@ export const taskLabel: Record<string, string> = {
   "malware.install": "Cài ClamAV",
   "malware.clamd": "Bật/tắt clamd",
   "malware.scan": "Quét mã độc",
+  "tunnel.up": "Bật Tunnel",
+  "tunnel.down": "Tắt Tunnel",
 };
 
 export const isOpen = (t: Task) =>

@@ -33,10 +33,16 @@ type Client struct{ token string }
 
 func New(token string) *Client { return &Client{token: token} }
 
+type Account struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type Zone struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Status string `json:"status"`
+	ID      string  `json:"id"`
+	Name    string  `json:"name"`
+	Status  string  `json:"status"`
+	Account Account `json:"account"`
 }
 
 type Record struct {

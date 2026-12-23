@@ -283,6 +283,8 @@ Lưu ý: cron và phiên SFTP chưa nằm trong slice này.
 | POST/DELETE | `/api/sites/{id}/ssl` | chủ site hoặc tài khoản quản lý (POST tạo tác vụ; `?wildcard=1` cấp wildcard) |
 | PUT | `/api/mail/domains/{id}/shared` | dùng chung tên miền email với Microsoft 365, Google Workspace hoặc máy chủ khác |
 | GET/POST | `/api/sites/{id}/dns`, `/api/mail/domains/{id}/dns` | như trên: so sánh / tạo bản ghi trên Cloudflare |
+| GET/POST/DELETE | `/api/tunnel` | admin: trạng thái / bật hoặc sửa chữa / tắt Cloudflare Tunnel |
+| POST | `/api/tunnel/hosts`, `/api/tunnel/hosts/remove` | admin: đưa tên miền qua Tunnel / gỡ ra |
 | GET/PUT | `/api/me/alerts`; POST `/api/me/alerts/test`, `/api/me/alerts/chats` | đã đăng nhập (không ghi khi đang đăng nhập thay) |
 | GET/PUT/DELETE | `/api/me/cloudflare` | tài khoản hosting |
 | GET/POST | `/api/databases` | admin (tất cả), reseller (của khách), user (của mình) |
@@ -365,6 +367,11 @@ OpenAI, dùng API key của bạn) điều tra và viết báo cáo. Tắt sẵn
   wildcard tự gia hạn. Bản ghi đang có chỉ bị thay khi bạn xác nhận.
 
 Chi tiết: **[docs/CANH-BAO-CLOUDFLARE.md](docs/CANH-BAO-CLOUDFLARE.md)**
+
+## Cloudflare Tunnel (tùy chọn, mặc định tắt)
+
+Đưa website ra internet từ máy chủ đặt ở nhà hoặc công ty, không cần IP tĩnh hay mở port. Thuê VPS có IP công khai thì không
+cần bật; khi tắt, panel không cài thêm gì. Hướng dẫn: **[docs/CLOUDFLARE-TUNNEL.md](docs/CLOUDFLARE-TUNNEL.md)**
 
 ## Phiên bản và cập nhật
 
