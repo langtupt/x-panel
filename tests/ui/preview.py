@@ -25,7 +25,7 @@ class Handler(SimpleHTTPRequestHandler):
   global task
   path=self.path.split("?")[0]
   if not path.startswith("/api/"):return super().do_GET()
-  if path=="/api/me":return self.send(dict(id=1,username="demo" if ROLE=="user" else "admin",role=ROLE,email="admin@example.test",impersonator=None,status="active",totp_enabled=False))
+  if path=="/api/me":return self.send(dict(id=1,username="demo" if ROLE=="user" else "admin",role=ROLE.split("-")[0],email="admin@example.test",impersonator=None,status="active",totp_enabled=False))
   if path=="/api/apps":return self.send(dict(apps=apps))
   if path=="/api/mail/status":return self.send(dict(installed=True,webmail=True,hostname="panel.example.test"))
   if path.startswith("/api/mail/domains"):
@@ -50,6 +50,10 @@ class Handler(SimpleHTTPRequestHandler):
   if path=="/api/phpmyadmin":return self.send(dict(installed=True,php_version="8.3"))
   if path=="/api/files":return self.send(dict(entries=[],cwd="/"))
   if path=="/api/me/alerts":return self.send(dict(telegram=dict(enabled=True,token_set=True,chat_id="123456789"),zalo=dict(enabled=False,token_set=False,chat_id=""),events=["site","disk","ssl","backup","malware","security","expiry"]))
+  if path=="/api/tunnel":
+   if ROLE=="admin-off":return self.send(dict(configured=False,account="",name="",agent=dict(on=False,version="",active=False,connections=0,log=""),hosts=[]))
+   h=lambda n,**kw:dict(dict(hostname=n,username="demo",panel=False,on=False,zone="example.test",pending=False,deep=False,dns_wrong=False),**kw)
+   return self.send(dict(configured=True,account="Demo account",name="xpanel-1a2b3c",agent=dict(on=True,version="2026.12.2",active=True,connections=4,log=""),hosts=[h("panel.example.test",panel=True,on=True,username=""),h("example.test",on=True),h("www.example.test"),h("a.b.example.test",deep=True),h("old.example.test",on=True,dns_wrong=True),h("khac.test",zone="")]))
   if path=="/api/me/cloudflare":return self.send(dict(connected=True,zones=["example.test"]))
   if path.endswith("/dns"):return self.send([dict(type="A",name="example.test",value="203.0.113.10",action="conflict",current=["A 198.51.100.7"]),dict(type="A",name="www.example.test",value="203.0.113.10",action="create"),dict(type="A",name="shop.other.test",value="203.0.113.10",action="no_zone")])
   if path.startswith("/api/guard"):return self.send(guard(path))
@@ -63,6 +67,7 @@ class Handler(SimpleHTTPRequestHandler):
   if self.path=="/api/system/reboot":
    if data.get("confirmation")!="REBOOT":return self.send(dict(error="confirmation required"),400)
    reboot_at=time.time();return self.send(dict(scheduled=True,delay_seconds=10),202)
+  if self.path=="/api/tunnel/hosts":return self.send(dict(conflicts=[] if data.get("replace") else [dict(hostname=n,current=["A 198.51.100.7"]) for n in data.get("hosts",[])]))
   if self.path.endswith("/manage"):
    task=dict(id=102,user_id=1,type="php.manage",target="PHP 8.3",status="pending",log="Applying PHP changes…",created_at="2026-10-20T05:00:00Z",started_at=None,finished_at=None,start=time.time())
    return self.send(task,202)

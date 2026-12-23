@@ -37,6 +37,7 @@ import (
 	"xpanel/apps/agent/internal/siteapp"
 	"xpanel/apps/agent/internal/stats"
 	"xpanel/apps/agent/internal/sysinfo"
+	"xpanel/apps/agent/internal/tunnel"
 	"xpanel/apps/agent/internal/web"
 	"xpanel/pkg/agentproto"
 )
@@ -138,7 +139,7 @@ func main() {
 		switch action {
 		case agentproto.ActionAppsInstall, agentproto.ActionAppsRemove, agentproto.ActionPHPInstall, agentproto.ActionPHPManageApply,
 			agentproto.ActionPMAInstall, agentproto.ActionMalwareInstall, agentproto.ActionMalwareClamd, agentproto.ActionMailSync,
-			agentproto.ActionFirewallApply:
+			agentproto.ActionFirewallApply, agentproto.ActionTunnelUp, agentproto.ActionTunnelDown, agentproto.ActionTunnelPurge:
 			watch.PanelAction(fn)
 		default:
 			fn()
@@ -415,6 +416,24 @@ func main() {
 		}
 		return agentproto.TaskLog{Log: out}, nil
 	}))
+	taskLog := func(out string, err error) (any, error) {
+		if err != nil {
+			return nil, fmt.Errorf("%w\n--- log ---\n%s", err, out)
+		}
+		return agentproto.TaskLog{Log: out}, nil
+	}
+	srv.Register(agentproto.ActionTunnelUp, server.Typed(func(ctx context.Context, p agentproto.TunnelParams) (any, error) {
+		return taskLog(tunnel.Up(ctx, d, p))
+	}))
+	srv.Register(agentproto.ActionTunnelDown, func(ctx context.Context, _ json.RawMessage) (any, error) {
+		return nil, tunnel.Down(ctx)
+	})
+	srv.Register(agentproto.ActionTunnelPurge, func(ctx context.Context, _ json.RawMessage) (any, error) {
+		return taskLog(tunnel.Purge(ctx, d))
+	})
+	srv.Register(agentproto.ActionTunnelStatus, func(ctx context.Context, _ json.RawMessage) (any, error) {
+		return tunnel.Status(ctx), nil
+	})
 	issuer := &acme.Issuer{DirectoryURL: *acmeDir, Insecure: *acmeInsecure}
 	srv.Register(agentproto.ActionSSLIssue, server.Typed(func(_ context.Context, p agentproto.SSLIssueParams) (any, error) {
 		return issuer.Issue(p)

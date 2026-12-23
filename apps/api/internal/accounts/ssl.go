@@ -169,5 +169,11 @@ func (s *Service) checkNotPanelDomain(ctx context.Context, names []string) error
 	if panel != "" && slices.Contains(names, panel) {
 		return apperr.Conflict("tên miền %s là tên miền của trang quản trị", panel)
 	}
+	if panel, err = s.tunnelPanelHost(ctx); err != nil {
+		return err
+	}
+	if panel != "" && slices.Contains(names, panel) {
+		return apperr.Conflict("tên miền %s là tên miền của trang quản trị", panel)
+	}
 	return nil
 }

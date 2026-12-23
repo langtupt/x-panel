@@ -19,6 +19,19 @@ c admin POST /sites "{\"user_id\":$U,\"domain\":\"gone.example.com\",\"aliases\"
 c admin POST /databases "{\"user_id\":$U,\"name\":\"shop\",\"password\":\"Db-Pass_12345!\",\"engine\":\"mariadb\"}" >/dev/null
 [ -d /home/ucust ] && mariadb -e "USE ucust_shop" && ok "test data created" || bad "setup"
 
+# The Cloudflare Tunnel is on (against the fake in fakedrive).
+HAD=$(command -v cloudflared)
+FD=/usr/local/lib/xpt-fakedrive; pkill -f fakedrive; cp "$(dirname "$0")/fakedrive/fakedrive" $FD; chmod 755 $FD
+nohup $FD -listen 127.0.0.1:9999 >/dev/null 2>&1 &
+sed -i '/XPANEL_CLOUDFLARE_ENDPOINT/d' /etc/xpanel/xpanel.env; echo "XPANEL_CLOUDFLARE_ENDPOINT=http://127.0.0.1:9999/cf" >> /etc/xpanel/xpanel.env
+DROP=/etc/systemd/system/xpanel-tunnel.service.d; mkdir -p $DROP
+printf '[Service]\nExecStart=\nExecStart=%s -listen 127.0.0.1:8895\n' $FD > $DROP/test.conf
+systemctl daemon-reload; systemctl restart xpanel-api
+for _ in $(seq 1 30); do [ "$(curl -sk -o /dev/null -w '%{http_code}' $B/api/health)" = 200 ] && break; sleep 1; done
+c admin POST /tunnel '{"token":"cf-test-token-0123456789"}' >/dev/null; TT=$(jq .task.id /tmp/out)
+for _ in $(seq 1 180); do c admin GET /tasks/$TT >/dev/null; case $(jq -r .status /tmp/out) in done|failed) break;; esac; sleep 1; done
+[ "$(jq -r .status /tmp/out)" = done ] && [ -S /run/xpanel-tunnel/nginx.sock ] && ok "tunnel on" || bad "tunnel: $(tail -c 400 /tmp/out)"
+
 echo "### refuses without confirmation"
 /usr/local/sbin/xpanel-uninstall </dev/null >/dev/null 2>&1 && bad "ran without confirmation" || ok "asks for confirmation"
 systemctl is-active -q xpanel-api && ok "nothing removed when not confirmed" || bad "removed without confirmation"
@@ -38,6 +51,14 @@ mariadb -e "USE ucust_shop" 2>/dev/null && bad "customer database still exists" 
 nft list table inet xpanel_apps >/dev/null 2>&1 && bad "firewall table left" || ok "firewall table removed"
 nft list table inet xpanel_fw >/dev/null 2>&1 && bad "X-Panel firewall left" || ok "X-Panel firewall removed"
 [ -e /etc/nginx/conf.d/xpanel-ratelimit.conf ] && bad "nginx limits left" || ok "nginx limits removed"
+for p in /etc/nginx/conf.d/xpanel-tunnel.conf /etc/systemd/system/nginx.service.d/xpanel-tunnel.conf /etc/tmpfiles.d/xpanel-tunnel.conf \
+  /run/xpanel-tunnel /etc/apt/sources.list.d/xpanel-cloudflared.list /usr/share/keyrings/xpanel-cloudflared.gpg; do
+  [ -e "$p" ] && bad "$p left" || ok "$p removed"
+done
+id xpanel-tunnel >/dev/null 2>&1 && bad "tunnel user left" || ok "tunnel user removed"
+[ -n "$HAD" ] || { command -v cloudflared >/dev/null && bad "cloudflared left" || ok "cloudflared removed"; }
+grep -q "Cloudflare Tunnel was on" /tmp/uninstall.log && ok "says what is left at Cloudflare" || bad "no word about Cloudflare"
+pkill -f xpt-fakedrive; rm -rf $FD $DROP
 grep -q "BEGIN X-Panel" /etc/ssh/sshd_config && bad "sshd block left" || ok "sshd config restored"
 sshd -t && ok "sshd config valid" || bad "sshd config broken"
 nginx -t >/dev/null 2>&1 && systemctl is-active -q nginx && ok "nginx still healthy" || bad "nginx broken"

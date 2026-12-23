@@ -101,6 +101,7 @@ Notes:
 | System guard | Detects break-ins, web shells, miners, floods and persistence; reflexes, optional AI investigation (Claude or OpenAI, own API key) limited to a fixed list of reversible actions; off by default — see [docs/BAO-VE-AI.md](docs/BAO-VE-AI.md) |
 | Alerts | Telegram and Zalo Bot messages for website outages, full disks, expiring certificates, failed backups and malware — see [docs/CANH-BAO-CLOUDFLARE.md](docs/CANH-BAO-CLOUDFLARE.md) |
 | Cloudflare | Each account connects its own API token to create website and mail DNS records and issue auto-renewing wildcard certificates |
+| Cloudflare Tunnel | Optional, off by default: publish websites from a server at home or in an office without a public IP address or open ports — see [docs/CLOUDFLARE-TUNNEL.md](docs/CLOUDFLARE-TUNNEL.md) (Vietnamese) |
 | Operations | Cron jobs, task logs, server metrics and administrator-controlled reboot |
 | Languages | Vietnamese and English with flag selectors |
 

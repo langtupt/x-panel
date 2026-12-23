@@ -20,10 +20,18 @@ type vhostData struct {
 	OverBandwidth bool
 	ACMERoot      string
 	LogDir        string
+	Tunnel        string // nginx socket of the Cloudflare Tunnel, empty when it is off
 }
 
 var vhostTmpl = template.Must(template.New("vhost").Parse(`# Managed by X-Panel ({{.Username}}): changes will be overwritten.
 {{define "body"}}
+{{- if .Tunnel}}
+    # Cloudflare Tunnel: only cloudflared can open this socket.
+    listen unix:{{.Tunnel}};
+    set_real_ip_from unix:;
+    real_ip_header CF-Connecting-IP;
+    if ($xpanel_tunnel_http) { return 301 https://$host$request_uri; }
+{{- end}}
     root {{.Root}};
     index index.php index.html index.htm;
     charset utf-8;
@@ -59,7 +67,7 @@ var vhostTmpl = template.Must(template.New("vhost").Parse(`# Managed by X-Panel 
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto {{if .Tunnel}}$xpanel_scheme{{else}}$scheme{{end}};
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $xpanel_conn_upgrade;
         proxy_read_timeout 300s;
@@ -74,6 +82,12 @@ var vhostTmpl = template.Must(template.New("vhost").Parse(`# Managed by X-Panel 
         fastcgi_pass unix:{{.PHPSocket}};
         fastcgi_index index.php;
         include fastcgi_params;
+{{- if .Tunnel}}
+        fastcgi_param HTTPS $xpanel_https if_not_empty;
+        fastcgi_param REQUEST_SCHEME $xpanel_scheme;
+        fastcgi_param SERVER_PORT $xpanel_port;
+        fastcgi_param SERVER_ADDR $xpanel_addr;
+{{- end}}
         fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
         fastcgi_param PATH_INFO $fastcgi_path_info;
         fastcgi_read_timeout 300s;
@@ -109,6 +123,13 @@ server {
     ssl_certificate_key {{.KeyFile}};
     ssl_protocols       TLSv1.2 TLSv1.3;
     ssl_session_cache   shared:xpanel_sites:20m;
+{{- if .Tunnel}}
+
+    location ^~ /.well-known/acme-challenge/ {
+        root {{.ACMERoot}};
+        default_type text/plain;
+    }
+{{- end}}
 {{template "body" .}}}
 {{- else}}
 {{template "body" .}}}

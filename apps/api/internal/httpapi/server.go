@@ -78,6 +78,7 @@ func (s *Server) Background(ctx context.Context) {
 	go s.accounts.RunAlerts(ctx)
 	go s.accounts.RunGuard(ctx)
 	go s.accounts.RunDBShare(ctx)
+	go s.accounts.RunTunnel(ctx)
 }
 
 func (s *Server) Handler() http.Handler {
@@ -228,6 +229,11 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/guard/incidents/{id}", s.handleGuardIncident)
 				r.Post("/guard/incidents/{id}/{action}", s.handleGuardIncidentAction)
 				r.Post("/guard/actions/{id}/{action}", s.handleGuardAction)
+				r.Get("/tunnel", s.handleTunnel)
+				r.Post("/tunnel", s.handleTunnelUp)
+				r.Delete("/tunnel", s.handleTunnelDown)
+				r.Post("/tunnel/hosts", s.handleTunnelPublish)
+				r.Post("/tunnel/hosts/remove", s.handleTunnelUnpublish)
 				r.Get("/settings/smtp", s.handleSMTPSettings)
 				r.Put("/settings/smtp", s.handleSaveSMTP)
 				r.Post("/settings/smtp/test", s.handleTestSMTP)

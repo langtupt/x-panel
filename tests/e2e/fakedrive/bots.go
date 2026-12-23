@@ -6,13 +6,18 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Telegram and Zalo Bot at /tg and /zalo, Cloudflare at /cf (zone
 // example.com, token below). GET /debug/messages and /debug/dns show the
 // result; POST /debug/dns adds a record.
 
-const cfToken = "cf-test-token-0123456789"
+const (
+	cfToken    = "cf-test-token-0123456789"
+	cfTokenDNS = "cf-test-token-dns-only-01" // may not use tunnels
+	cfTokenTwo = "cf-test-token-two-accts-1" // reaches two accounts
+)
 
 type dnsRecord struct {
 	ID       string `json:"id"`
@@ -82,24 +87,40 @@ func init() {
 
 	cf := func(pattern string, h func(w http.ResponseWriter, r *http.Request) any) {
 		http.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("Authorization") != "Bearer "+cfToken {
+			tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			tunnel := strings.Contains(r.URL.Path, "/cfd_tunnel")
+			if tok != cfToken && tok != cfTokenTwo && (tok != cfTokenDNS || tunnel) || cfDown {
 				w.WriteHeader(403)
 				fmt.Fprint(w, `{"success":false,"errors":[{"code":9109,"message":"Invalid access token"}],"result":null}`)
 				return
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": h(w, r),
+			res := h(w, r)
+			if e, ok := res.(cfError); ok {
+				w.WriteHeader(e.status)
+				fmt.Fprintf(w, `{"success":false,"errors":[{"code":%d,"message":%q}],"result":null}`, e.status, e.msg)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": res,
 				"result_info": map[string]int{"total_pages": 1, "page": 1}})
 		})
 	}
-	cf("GET /cf/zones", func(http.ResponseWriter, *http.Request) any {
-		return []map[string]string{{"id": "z1", "name": "example.com", "status": "active"}}
+	cf("GET /cf/zones", func(_ http.ResponseWriter, r *http.Request) any {
+		zone := func(id, name, acct string) map[string]any {
+			return map[string]any{"id": id, "name": name, "status": "active", "account": map[string]string{"id": acct, "name": "Account " + acct}}
+		}
+		if strings.HasSuffix(r.Header.Get("Authorization"), cfTokenTwo) {
+			return []any{zone("z1", "example.com", "acct1"), zone("z2", "other.net", "acct2")}
+		}
+		return []any{zone("z1", "example.com", "acct1")}
 	})
+	cfTunnels(cf)
 	cf("GET /cf/zones/z1/dns_records", func(_ http.ResponseWriter, r *http.Request) any {
 		out := []dnsRecord{}
 		for _, rec := range records {
-			if rec.Name == r.URL.Query().Get("name") {
+			q := r.URL.Query()
+			if q.Get("name") != "" && rec.Name == q.Get("name") || q.Get("content") != "" && rec.Type == q.Get("type") && rec.Content == q.Get("content") {
 				out = append(out, rec)
 			}
 		}
@@ -125,6 +146,15 @@ func init() {
 		}
 		for _, p := range in.Posts {
 			addRecord(p)
+		}
+		// Done, but the answer is late or never arrives.
+		switch lose := cfLose; lose {
+		case "slow":
+			cfLose = ""
+			time.Sleep(4 * time.Second)
+		case "lost":
+			cfLose = ""
+			return cfError{502, "bad gateway"}
 		}
 		return map[string]any{}
 	})
