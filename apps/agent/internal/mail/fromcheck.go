@@ -100,9 +100,13 @@ func checkFrom(login string, values []string) string {
 
 // ServeFromCheck runs the milter until ctx ends.
 func ServeFromCheck(ctx context.Context, log *slog.Logger) {
-	ln, err := net.Listen("tcp", FromCheckAddr)
+	listenMilter(ctx, log, "from-check milter", FromCheckAddr, func() milterCheck { return &fromCheck{} })
+}
+
+func listenMilter(ctx context.Context, log *slog.Logger, name, addr string, check func() milterCheck) {
+	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		log.Error("from-check milter", "err", err)
+		log.Error(name, "err", err)
 		return
 	}
 	go func() { <-ctx.Done(); ln.Close() }()
@@ -110,20 +114,20 @@ func ServeFromCheck(ctx context.Context, log *slog.Logger) {
 		c, err := ln.Accept()
 		if err != nil {
 			if ctx.Err() == nil {
-				log.Error("from-check milter", "err", err)
+				log.Error(name, "err", err)
 			}
 			return
 		}
 		go func() {
 			defer c.Close()
-			if err := serveMilter(c, c); err != nil && !errors.Is(err, io.EOF) {
-				log.Warn("from-check milter session", "err", err)
+			if err := serveMilter(c, c, check()); err != nil && !errors.Is(err, io.EOF) {
+				log.Warn(name+" session", "err", err)
 			}
 		}()
 	}
 }
 
-// Milter protocol (version 6), the subset this check needs.
+// Milter protocol (version 6), the subset the checks need.
 const (
 	smfiOptneg  = 'O'
 	smfiMacro   = 'D'
@@ -136,14 +140,62 @@ const (
 	smfrAccept  = 'a'
 	smfrReplyCd = 'y'
 	smfiMail    = 'M'
-	// Skip the events the check does not use.
-	smfipSkip = 0x1 | 0x2 | 0x8 | 0x10 | 0x100 | 0x200 // connect, helo, rcpt, body, unknown, data
+	smfiRcpt    = 'R'
+	smfrAddHdr  = 'h'
+	smfifAddHdr = 0x1
+	// Skip the events the checks do not use.
+	smfipSkip   = 0x1 | 0x2 | 0x10 | 0x100 | 0x200 // connect, helo, body, unknown, data
+	smfipNoRcpt = 0x8
 )
 
-func serveMilter(r io.Reader, w io.Writer) error {
+// milterCheck judges one message at a time.
+type milterCheck interface {
+	macro(cmd byte, kv map[string]string)
+	rcpt(addr string)
+	header(name, value string)
+	// end returns the SMTP reply that refuses the message, or headers to add.
+	end() (reject string, add [][2]string)
+	reset()
+}
+
+// fromCheck: header senders must belong to the login.
+type fromCheck struct {
+	login string
+	from  []string
+}
+
+func (f *fromCheck) macro(cmd byte, kv map[string]string) {
+	if v, ok := kv["{auth_authen}"]; ok && cmd == smfiMail {
+		f.login = v
+	}
+}
+
+func (f *fromCheck) rcpt(string) {}
+
+func (f *fromCheck) header(name, value string) {
+	if name = strings.ToLower(name); name == "from" || name == "sender" {
+		f.from = append(f.from, value)
+	}
+}
+
+func (f *fromCheck) end() (string, [][2]string) {
+	if f.login != "" {
+		if reason := checkFrom(f.login, f.from); reason != "" {
+			return "550 5.7.1 Sender address rejected: " + reason, nil
+		}
+	}
+	return "", nil
+}
+
+func (f *fromCheck) reset() { f.login, f.from = "", nil }
+
+func serveMilter(r io.Reader, w io.Writer, check milterCheck) error {
 	br := bufio.NewReader(r)
-	var login string
-	var from []string
+	check.reset()
+	actions, skip := uint32(0), uint32(smfipSkip|smfipNoRcpt) // never modifies messages
+	if _, ok := check.(*loopCheck); ok {
+		actions, skip = smfifAddHdr, smfipSkip
+	}
 	send := func(cmd byte, data []byte) error {
 		var hdr [5]byte
 		binary.BigEndian.PutUint32(hdr[:4], uint32(len(data)+1))
@@ -176,40 +228,41 @@ func serveMilter(r io.Reader, w io.Writer) error {
 			}
 			out := make([]byte, 12)
 			binary.BigEndian.PutUint32(out[0:], 6)
-			binary.BigEndian.PutUint32(out[4:], 0) // never modifies messages
-			binary.BigEndian.PutUint32(out[8:], binary.BigEndian.Uint32(data[8:])&smfipSkip)
+			binary.BigEndian.PutUint32(out[4:], actions)
+			binary.BigEndian.PutUint32(out[8:], binary.BigEndian.Uint32(data[8:])&skip)
 			err = send(smfiOptneg, out)
 		case smfiMacro:
-			if len(data) > 0 && data[0] == smfiMail {
-				kv := bytes.Split(data[1:], []byte{0})
+			if len(data) > 0 {
+				kv, m := bytes.Split(data[1:], []byte{0}), map[string]string{}
 				for i := 0; i+1 < len(kv); i += 2 {
-					if string(kv[i]) == "{auth_authen}" {
-						login = string(kv[i+1])
-					}
+					m[string(kv[i])] = string(kv[i+1])
 				}
+				check.macro(data[0], m)
 			}
+		case smfiRcpt:
+			addr, _, _ := bytes.Cut(data, []byte{0})
+			check.rcpt(string(addr))
+			err = send(smfrCont, nil)
 		case smfiHeader:
 			if f := bytes.SplitN(data, []byte{0}, 3); len(f) >= 2 {
-				if name := strings.ToLower(string(f[0])); name == "from" || name == "sender" {
-					from = append(from, string(f[1]))
-				}
+				check.header(string(f[0]), string(f[1]))
 			}
 			err = send(smfrCont, nil)
 		case smfiEOM:
-			reason := ""
-			if login != "" {
-				reason = checkFrom(login, from)
+			reject, add := check.end()
+			for _, h := range add {
+				if err := send(smfrAddHdr, []byte(h[0]+"\x00"+h[1]+"\x00")); err != nil {
+					return err
+				}
 			}
-			if reason == "" {
+			if reject == "" {
 				err = send(smfrAccept, nil)
 			} else {
-				err = send(smfrReplyCd, []byte("550 5.7.1 Sender address rejected: "+reason+"\x00"))
+				err = send(smfrReplyCd, []byte(reject+"\x00"))
 			}
-			login, from = "", nil
-		case smfiAbort:
-			login, from = "", nil
-		case smfiQuitNC:
-			login, from = "", nil
+			check.reset()
+		case smfiAbort, smfiQuitNC:
+			check.reset()
 		case smfiQuit:
 			return nil
 		default:

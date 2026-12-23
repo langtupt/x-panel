@@ -186,6 +186,7 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/mail/domains", s.handleCreateMailDomain)
 			r.Get("/mail/domains/{id}", s.handleMailDomain)
 			r.Delete("/mail/domains/{id}", s.handleDeleteMailDomain)
+			r.Put("/mail/domains/{id}/shared", s.handleSetMailShared)
 			r.Post("/mail/domains/{id}/mailboxes", s.handleCreateMailbox)
 			r.Patch("/mail/mailboxes/{id}", s.handleUpdateMailbox)
 			r.Delete("/mail/mailboxes/{id}", s.handleDeleteMailbox)

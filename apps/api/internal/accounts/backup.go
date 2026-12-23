@@ -160,6 +160,7 @@ func (s *Service) accountManifest(ctx context.Context, u *users.User) (json.RawM
 		Domain    string             `json:"domain"`
 		Mailboxes []mailrepo.Mailbox `json:"mailboxes"`
 		Aliases   []mailrepo.Alias   `json:"aliases"`
+		Shared    MailSharedInput    `json:"shared"`
 		// Bcrypt hashes, so mailboxes keep their passwords on another server.
 		PasswordHashes map[string]string `json:"password_hashes"`
 	}
@@ -178,7 +179,8 @@ func (s *Service) accountManifest(ctx context.Context, u *users.User) (json.RawM
 		for _, mb := range boxes {
 			hashes[mb.LocalPart] = mb.PasswordHash
 		}
-		mail = append(mail, mailDomain{Domain: d.Domain, Mailboxes: boxes, Aliases: aliases, PasswordHashes: hashes})
+		mail = append(mail, mailDomain{Domain: d.Domain, Mailboxes: boxes, Aliases: aliases, PasswordHashes: hashes,
+			Shared: MailSharedInput{Shared: d.Shared, Host: d.SharedHost, MXHere: d.MXHere}})
 	}
 	cron, err := s.cron.ByUser(ctx, u.ID)
 	if err != nil {

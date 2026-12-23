@@ -61,6 +61,22 @@ func (s *Server) handleCreateMailDomain(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusCreated, d)
 }
 
+// PUT /api/mail/domains/{id}/shared
+func (s *Server) handleSetMailShared(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	var in accounts.MailSharedInput
+	if !ok || !decode(w, r, &in) {
+		return
+	}
+	d, err := s.accounts.SetMailShared(r.Context(), currentUser(r), id, in)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.auditMail(r, "mail.domain_shared", "mail_domain", d.ID, d.Domain)
+	writeJSON(w, http.StatusOK, d)
+}
+
 // DELETE /api/mail/domains/{id}
 func (s *Server) handleDeleteMailDomain(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)

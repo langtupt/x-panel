@@ -281,6 +281,7 @@ Lưu ý: cron và phiên SFTP chưa nằm trong slice này.
 | GET/POST | `/api/sites` | admin (tất cả), reseller (site của khách), user (site của mình) |
 | PUT/DELETE | `/api/sites/{id}` | chủ site hoặc tài khoản quản lý |
 | POST/DELETE | `/api/sites/{id}/ssl` | chủ site hoặc tài khoản quản lý (POST tạo tác vụ; `?wildcard=1` cấp wildcard) |
+| PUT | `/api/mail/domains/{id}/shared` | dùng chung tên miền email với Microsoft 365, Google Workspace hoặc máy chủ khác |
 | GET/POST | `/api/sites/{id}/dns`, `/api/mail/domains/{id}/dns` | như trên: so sánh / tạo bản ghi trên Cloudflare |
 | GET/PUT | `/api/me/alerts`; POST `/api/me/alerts/test`, `/api/me/alerts/chats` | đã đăng nhập (không ghi khi đang đăng nhập thay) |
 | GET/PUT/DELETE | `/api/me/cloudflare` | tài khoản hosting |
@@ -391,7 +392,8 @@ Chi tiết: **[docs/CANH-BAO-CLOUDFLARE.md](docs/CANH-BAO-CLOUDFLARE.md)**
 - Thư đến (cổng 25) được OpenDKIM và OpenDMARC kiểm tra: thư không đạt DMARC của tên miền công bố `p=reject` bị
   từ chối, thư khác được gắn header `Authentication-Results`. Bản ghi DNS gợi ý cho tên miền email là SPF `-all` và DMARC
   `p=reject`, nên thư giả tên miền của khách bị máy chủ này và Gmail/Outlook… từ chối. Tên miền còn gửi qua dịch vụ khác
-  (công cụ gửi bản tin, Google Workspace…) phải thêm dịch vụ đó vào SPF và ký DKIM, hoặc dùng `p=quarantine`.
+  (công cụ gửi bản tin…) phải thêm dịch vụ đó vào SPF và ký DKIM, hoặc dùng `p=quarantine`.
+- Tên miền email dùng chung với Microsoft 365 / Google Workspace: xem [docs/EMAIL-DUNG-CHUNG.md](docs/EMAIL-DUNG-CHUNG.md).
 - PostgreSQL của khách: mọi role phải đăng nhập bằng mật khẩu (không tin tên user Linux); Adminer chỉ kết nối được
   `127.0.0.1:5433`.
 - Truy cập bằng IP hoặc tên miền không có trên máy: cổng 80 đóng kết nối, cổng 443 từ chối bắt tay TLS (không lộ

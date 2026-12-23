@@ -93,6 +93,7 @@ type backupManifest struct {
 			Destinations []string `json:"destinations"`
 		} `json:"aliases"`
 		PasswordHashes map[string]string `json:"password_hashes"`
+		Shared         MailSharedInput   `json:"shared"`
 	} `json:"mail"`
 	Cron []struct {
 		Schedule string `json:"schedule"`
@@ -189,6 +190,11 @@ func (s *Service) recreateFromManifest(ctx context.Context, u *users.User, raw j
 			}
 			domainID = d.ID
 			logf("  tên miền email %s (DKIM mới: cập nhật lại bản ghi DNS)", md.Domain)
+			if md.Shared.Shared != "" {
+				if _, err := s.SetMailShared(ctx, u, d.ID, md.Shared); err != nil {
+					skip("dùng chung tên miền email "+md.Domain, err)
+				}
+			}
 		}
 		for _, mb := range md.Mailboxes {
 			box, err := s.CreateMailbox(ctx, u, domainID, MailboxInput{LocalPart: mb.LocalPart, Password: randomSecret(), QuotaMB: mb.QuotaMB})

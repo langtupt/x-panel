@@ -96,7 +96,7 @@ func (s *Service) syncMail(ctx context.Context, q db.Querier) (*agentproto.MailS
 		return nil, err
 	}
 	for _, d := range domains {
-		p.Domains = append(p.Domains, agentproto.MailDomain{Domain: d.Domain})
+		p.Domains = append(p.Domains, agentproto.MailDomain{Domain: d.Domain, SharedHost: d.SharedHost, MXHere: d.MXHere})
 	}
 	for _, b := range boxes {
 		p.Mailboxes = append(p.Mailboxes, agentproto.MailBox{Address: b.Address, PasswordHash: b.PasswordHash,
@@ -186,14 +186,7 @@ func (s *Service) MailDomain(ctx context.Context, actor *users.User, id int64) (
 	if host == "" || !strings.Contains(host, ".") || strings.HasSuffix(host, ".localdomain") || strings.HasSuffix(host, ".local") {
 		host = "mail." + d.Domain
 	}
-	out.DNS = []MailDNSRecord{
-		{Type: "MX", Name: d.Domain, Value: host, Priority: 10},
-		// Mail of hosted domains leaves only through this server (local
-		// processes cannot use them unauthenticated), DKIM-signed: receivers,
-		// this server included, can reject anything else.
-		{Type: "TXT", Name: d.Domain, Value: "v=spf1 mx a:" + host + " -all"},
-		{Type: "TXT", Name: "_dmarc." + d.Domain, Value: "v=DMARC1; p=reject; adkim=r; aspf=r; rua=mailto:postmaster@" + d.Domain},
-	}
+	out.DNS = mailPolicyDNS(d, host)
 	if d.DKIMName != "" {
 		out.DNS = append(out.DNS, MailDNSRecord{Type: "TXT", Name: d.DKIMName, Value: d.DKIMValue})
 	}

@@ -88,14 +88,14 @@ func TestMilterSession(t *testing.T) {
 	}
 	in.Write(packet('Q'))
 	var out bytes.Buffer
-	if err := serveMilter(&in, &out); err != nil {
+	if err := serveMilter(&in, &out, &fromCheck{}); err != nil {
 		t.Fatal(err)
 	}
 	got := replies(t, out.Bytes())
 	if len(got) != 1+2*5 || got[0][0] != 'O' {
 		t.Fatalf("replies: %q", got)
 	}
-	if flags := binary.BigEndian.Uint32([]byte(got[0][9:13])); flags != smfipSkip {
+	if flags := binary.BigEndian.Uint32([]byte(got[0][9:13])); flags != smfipSkip|smfipNoRcpt {
 		t.Errorf("protocol flags %#x", flags)
 	}
 	if first := got[5]; first[0] != 'y' || !strings.Contains(first, "550 5.7.1") || !strings.Contains(first, "b@x.com") {
