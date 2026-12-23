@@ -28,7 +28,7 @@ Trang **Bảo vệ hệ thống (AI)** (chỉ admin) canh máy chủ liên tục
 - File mã độc mới trong mọi tài khoản (khoảng 10 phút một lần, bằng luật có sẵn, không cần ClamAV).
 - Đăng nhập SSH từ IP chưa từng thấy, hoặc thành công ngay sau nhiều lần sai.
 - SSH key, tài khoản, quyền sudo, dịch vụ, cron hệ thống, file setuid mới; file hệ thống hoặc chương trình X-Panel bị sửa.
-- Hàng đợi thư tăng đột biến.
+- Hàng đợi thư tăng đột biến: từ 200 thư của một người gửi đang chờ (thư đã gửi đi trót lọt ngay thì không đếm được).
 
 Thay đổi do bạn tự làm trên máy (thêm key, thêm dịch vụ) cũng bị báo: mở sự cố, bấm **Đây là thay đổi của tôi**.
 

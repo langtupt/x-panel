@@ -160,18 +160,20 @@ pgrep -x xp-guard-test >/dev/null && ok "root's own program in /tmp is only repo
 pkill -x xp-guard-test; rm -f /tmp/xp-guard-test
 
 echo "### floods"
+# Many visitors alone are no attack: the website has to suffer.
+echo '<?php http_response_code(503);' | runuser -u gdcust -- sh -c "cat > $W/busy.php"
 ip netns exec $NS timeout 60 python3 - $NET <<'P'
 import sys,http.client,threading
 net=sys.argv[1]
-def run(ip,n):
+def run(ip,n,page="index.php"):
     k=None
     for i in range(n):
         try:
             if k is None:k=http.client.HTTPConnection(net+'.1',80,timeout=5,source_address=(net+'.'+str(ip),0))
-            k.request('GET','/index.php?%d'%i,headers={'Host':'gd.example.com'});k.getresponse().read()
+            k.request('GET','/%s?%d'%(page,i),headers={'Host':'gd.example.com'});k.getresponse().read()
         except Exception:k=None
 run(53,1200)
-t=[threading.Thread(target=run,args=(70+i,125)) for i in range(55)]
+t=[threading.Thread(target=run,args=(70+i,125,"busy.php")) for i in range(55)]
 [x.start() for x in t];[x.join() for x in t]
 P
 check 20 "single flooder banned" banned $NET.53
@@ -318,6 +320,8 @@ back() { [ "$(from 56 http://$NET.1/)" = 200 ]; }; check 20 "website back" back
 
 echo "### mail"
 if command -v postqueue >/dev/null && systemctl is-active -q postfix; then
+  # Messages that cannot leave, as when other servers refuse a spammer.
+  postconf -e defer_transports=smtp; postfix reload 2>/dev/null; sleep 2
   for i in $(seq 1 230); do printf 'Subject: x\n\nx\n' | sendmail -f spam@gd.example.com "a$i@nowhere.invalid.example"; done
   held() { [ "$(postqueue -j | jq -r 'select(.sender=="spam@gd.example.com" and .queue_name=="hold").queue_id' | wc -l)" -ge 200 ]; }
   if until_ok 30 has "guard_events WHERE event->>'kind'='mail_spike'"; then
@@ -326,6 +330,7 @@ if command -v postqueue >/dev/null && systemctl is-active -q postfix; then
     held && bad "mail still held" || ok "mail released"
   else bad "mail spike not noticed"; fi
   postqueue -j | jq -r 'select(.sender=="spam@gd.example.com").queue_id' | postsuper -d - 2>/dev/null
+  postconf -X defer_transports; postfix reload 2>/dev/null
 else echo "SKIP mail: no mail server on this machine"; fi
 
 echo "### without a working AI"
