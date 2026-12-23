@@ -46,6 +46,25 @@ var tunnelMu sync.Mutex
 
 var errTunnelBusy = apperr.Conflict("đang có thay đổi khác với Cloudflare Tunnel, hãy thử lại sau")
 
+// lockTunnel waits for something short, such as the regular tidying, but not
+// for the tunnel being turned on or off. Unlock tunnelMu afterwards.
+func (s *Service) lockTunnel(ctx context.Context) error {
+	if err := s.tunnelIdle(ctx); err != nil {
+		return err
+	}
+	for range 100 {
+		if tunnelMu.TryLock() {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return errTunnelBusy
+}
+
 type tunnelRow struct {
 	token, accountID, accountName, tunnelID, tunnelName string
 }
@@ -236,8 +255,8 @@ func (s *Service) Tunnel(ctx context.Context) (*TunnelView, error) {
 // StartTunnel checks the token and queues connecting this server. Without a
 // token it repairs the present connection and updates cloudflared.
 func (s *Service) StartTunnel(ctx context.Context, actor *users.User, in TunnelInput) (*TunnelStart, error) {
-	if !tunnelMu.TryLock() {
-		return nil, errTunnelBusy
+	if err := s.lockTunnel(ctx); err != nil {
+		return nil, err
 	}
 	defer tunnelMu.Unlock()
 	if err := s.tunnelIdle(ctx); err != nil {
@@ -619,8 +638,8 @@ func (s *Service) PublishTunnel(ctx context.Context, in TunnelPublish) ([]Tunnel
 	if len(in.Hosts) > maxTunnelChange {
 		return nil, apperr.Invalid("mỗi lần chọn tối đa %d tên miền", maxTunnelChange)
 	}
-	if !tunnelMu.TryLock() {
-		return nil, errTunnelBusy
+	if err := s.lockTunnel(ctx); err != nil {
+		return nil, err
 	}
 	defer tunnelMu.Unlock()
 	t, err := s.tunnelReady(ctx)
@@ -786,8 +805,8 @@ func (s *Service) UnpublishTunnel(ctx context.Context, names []string) error {
 	if len(names) > maxTunnelChange {
 		return apperr.Invalid("mỗi lần chọn tối đa %d tên miền", maxTunnelChange)
 	}
-	if !tunnelMu.TryLock() {
-		return errTunnelBusy
+	if err := s.lockTunnel(ctx); err != nil {
+		return err
 	}
 	defer tunnelMu.Unlock()
 	t, err := s.tunnelReady(ctx)
