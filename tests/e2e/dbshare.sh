@@ -16,11 +16,11 @@ shown() { c admin GET /databases >/dev/null; jq -c --arg n "$1" '.. | objects | 
 sql() { if [ "$E" = postgresql ]; then PGPASSWORD=$DBPW psql -h 127.0.0.1 -p 5433 -U "$1" -d "$1" -AtXqc "$2"; else MYSQL_PWD=$DBPW mariadb -h 127.0.0.1 -u "$1" -BNe "$2" "$1"; fi; }
 # hold <user> <count> <seconds>: opens them all at once, prints how many stay.
 hold() {
-  local d=/tmp/hold.$1 n=0; rm -rf "$d"; mkdir "$d"
+  local d=/tmp/hold.$1 n=0 pids=(); rm -rf "$d"; mkdir "$d"
   local s; [ "$E" = postgresql ] && s="SELECT pg_sleep($3)" || s="SELECT SLEEP($3)"
-  for i in $(seq "$2"); do sql "$1" "$s" >/dev/null 2>"$d/$i" & done
-  sleep 5; for i in $(jobs -rp); do n=$((n + 1)); done; echo "$n"
-  cat "$d"/* | sort | uniq -c | head -3 >&2; wait
+  for i in $(seq "$2"); do sql "$1" "$s" >/dev/null 2>"$d/$i" & pids+=($!); done
+  sleep 5; for i in "${pids[@]}"; do kill -0 "$i" 2>/dev/null && n=$((n + 1)); done; echo "$n"
+  cat "$d"/* | sort | uniq -c | head -3 >&2; wait "${pids[@]}"
 }
 login admin "${XP_ADMIN_PW:-Admin@123!}"
 . "$(dirname "$0")/lib.sh"
