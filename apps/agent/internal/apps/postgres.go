@@ -25,17 +25,8 @@ var aptOpts = run.Opts{Env: []string{"DEBIAN_FRONTEND=noninteractive"}, Timeout:
 
 // postgresInstalled returns the major version of the customer cluster, if any.
 func postgresInstalled() string {
-	out, err := run.Output(context.Background(), "pg_lsclusters", "--no-header")
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(out, "\n") {
-		f := strings.Fields(line)
-		if len(f) >= 2 && f[1] == PGCluster {
-			return f[0]
-		}
-	}
-	return ""
+	c, _ := currentCluster(customerClusters())
+	return c.Major
 }
 
 // PGVersion is the customer cluster's major version ("" if not installed).
@@ -105,30 +96,12 @@ func installPostgres(ctx context.Context, d distro.Distro, major string, logf fu
 		return fmt.Errorf("invalid PostgreSQL version %q", major)
 	}
 	if cur := postgresInstalled(); cur != "" {
-		return fmt.Errorf("đã có PostgreSQL %s cho khách hàng (cổng %d); nâng cấp phiên bản chưa được hỗ trợ", cur, PGPort)
+		return fmt.Errorf("đang dùng PostgreSQL %s cho khách hàng (cổng %d); hãy dùng nút Nâng cấp để chuyển sang phiên bản mới hơn", cur, PGPort)
 	}
-	step := func(name string, args ...string) error {
-		if name == "apt-get" {
-			args = append([]string{"-o", "DPkg::Lock::Timeout=600"}, args...)
-		}
-		logf("$ %s %s", name, strings.Join(args, " "))
-		out, err := run.With(ctx, aptOpts, name, args...)
-		logf("%s", lastLines(out, 8))
-		return err
-	}
+	step := func(name string, args ...string) error { return pgStep(ctx, logf, name, args...) }
 
-	// Official PGDG repository (script shipped by postgresql-common).
-	if _, err := os.Stat("/etc/apt/sources.list.d/pgdg.list"); err != nil {
-		if err := step("/usr/share/postgresql-common/pgdg/apt.postgresql.org.sh", "-y"); err != nil {
-			return err
-		}
-	}
-	// Do not let the package create a "main" cluster; we create our own.
-	const conf = "/etc/postgresql-common/createcluster.conf"
-	if b, err := os.ReadFile(conf); err == nil && !strings.Contains(string(b), "\ncreate_main_cluster = false") {
-		if err := os.WriteFile(conf, append(b, []byte("\n# X-Panel\ncreate_main_cluster = false\n")...), 0o644); err != nil {
-			return err
-		}
+	if err := preparePGDG(ctx, logf); err != nil {
+		return err
 	}
 	if err := step("apt-get", "install", "-y", "-q", "postgresql-"+major); err != nil {
 		return err
@@ -153,6 +126,32 @@ func installPostgres(ctx context.Context, d distro.Distro, major string, logf fu
 		return err
 	}
 	logf("PostgreSQL %s sẵn sàng: 127.0.0.1:%d (chỉ nghe localhost)", major, PGPort)
+	return nil
+}
+
+func pgStep(ctx context.Context, logf func(string, ...any), name string, args ...string) error {
+	if name == "apt-get" {
+		args = append([]string{"-o", "DPkg::Lock::Timeout=600"}, args...)
+	}
+	logf("$ %s %s", name, strings.Join(args, " "))
+	out, err := run.With(ctx, aptOpts, name, args...)
+	logf("%s", lastLines(out, 8))
+	return err
+}
+
+// preparePGDG adds the official repository and keeps the server packages from
+// creating a "main" cluster of their own.
+func preparePGDG(ctx context.Context, logf func(string, ...any)) error {
+	// Official PGDG repository (script shipped by postgresql-common).
+	if repo, _ := filepath.Glob("/etc/apt/sources.list.d/pgdg.*"); len(repo) == 0 {
+		if err := pgStep(ctx, logf, "/usr/share/postgresql-common/pgdg/apt.postgresql.org.sh", "-y"); err != nil {
+			return err
+		}
+	}
+	const conf = "/etc/postgresql-common/createcluster.conf"
+	if b, err := os.ReadFile(conf); err == nil && !strings.Contains(string(b), "\ncreate_main_cluster = false") {
+		return os.WriteFile(conf, append(b, []byte("\n# X-Panel\ncreate_main_cluster = false\n")...), 0o644)
+	}
 	return nil
 }
 

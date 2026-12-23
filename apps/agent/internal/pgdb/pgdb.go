@@ -23,6 +23,11 @@ func query(ctx context.Context, sql string) (string, error) {
 	if apps.PGVersion() == "" {
 		return "", ErrNotInstalled
 	}
+	release, err := apps.PGUse()
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	return run.With(ctx, run.Opts{Stdin: sql}, "runuser", "-u", "postgres", "--",
 		"psql", "-p", strconv.Itoa(apps.PGPort), "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-d", "postgres")
 }
@@ -52,6 +57,11 @@ func Create(ctx context.Context, p agentproto.DBParams) error {
 	if err := validate.DBPassword(p.Password); err != nil {
 		return err
 	}
+	release, err := apps.PGUse() // for all the steps together
+	if err != nil {
+		return err
+	}
+	defer release()
 	if ok, err := exists(ctx, "SELECT 1 FROM pg_database WHERE datname = "+lit(p.Name)); err != nil || ok {
 		if ok {
 			err = fmt.Errorf("database %s already exists", p.Name)

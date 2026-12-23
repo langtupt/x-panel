@@ -56,6 +56,16 @@ func (s *Service) InstallApp(ctx context.Context, actor *users.User, p agentprot
 		return nil, apperr.Conflict("%s %s đã là bản vá mới nhất", a.Name, p.Version)
 	}
 	target := strings.TrimSuffix(a.Name+" "+p.Version, " latest")
+	if p.ID != "postgresql" || len(a.Installed) == 0 {
+		p.Upgrade = false
+	} else if cur := a.Installed[0]; cur == p.Version {
+		return nil, apperr.Conflict("%s %s đã được cài", a.Name, cur)
+	} else if !p.Upgrade {
+		// Websites lose their databases for a while: only on explicit request.
+		return nil, apperr.Conflict("đang dùng %s %s; hãy chọn Nâng cấp để chuyển database sang phiên bản %s", a.Name, cur, p.Version)
+	} else {
+		target = a.Name + " " + cur + " → " + p.Version
+	}
 	if open, err := s.tasks.HasOpen(ctx, TaskAppInstall, target); err != nil {
 		return nil, err
 	} else if open {
@@ -74,15 +84,26 @@ func (s *Service) runAppInstall(ctx context.Context, t *tasks.Task, logf func(st
 	if err := json.Unmarshal(t.Payload, &p); err != nil {
 		return err
 	}
-	logf("Bắt đầu cài %s (có thể mất vài phút)…", t.Target)
-	callCtx, cancel := context.WithTimeout(ctx, 40*time.Minute)
+	limit := 40 * time.Minute
+	if p.Upgrade {
+		limit = 12 * time.Hour // the databases are copied
+		logf("Bắt đầu nâng cấp %s. Website dùng PostgreSQL tạm mất kết nối database trong lúc chuyển dữ liệu…", t.Target)
+	} else {
+		logf("Bắt đầu cài %s (có thể mất vài phút)…", t.Target)
+	}
+	callCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var res agentproto.TaskLog
 	if err := s.agent.Call(callCtx, agentproto.ActionAppsInstall, p, &res); err != nil {
 		return err
 	}
 	logf("%s", strings.TrimSpace(res.Log))
-	logf("Đã cài xong %s", t.Target)
+	if p.Upgrade {
+		logf("Đã nâng cấp xong %s", t.Target)
+		s.wakeDBShare()
+	} else {
+		logf("Đã cài xong %s", t.Target)
+	}
 	return nil
 }
 
@@ -110,10 +131,14 @@ func (s *Service) RemoveApp(ctx context.Context, actor *users.User, p agentproto
 		return nil, err
 	}
 	i := slices.IndexFunc(list.Apps, func(a agentproto.AppInfo) bool { return a.ID == p.ID })
-	if i < 0 || !slices.Contains(list.Apps[i].Installed, p.Version) {
+	if i < 0 {
 		return nil, apperr.Invalid("Phiên bản chưa được cài đặt")
 	}
-	if !slices.Contains([]string{"php", "nodejs", "go", "composer", "redis", "memcached", "adminer", "phpmyadmin"}, p.ID) || list.Apps[i].Builtin {
+	_, kept := list.Apps[i].Kept[p.Version] // left behind by an upgrade
+	if !kept && !slices.Contains(list.Apps[i].Installed, p.Version) {
+		return nil, apperr.Invalid("Phiên bản chưa được cài đặt")
+	}
+	if !kept && !slices.Contains([]string{"php", "nodejs", "go", "composer", "redis", "memcached", "adminer", "phpmyadmin"}, p.ID) || list.Apps[i].Builtin {
 		return nil, apperr.Conflict("Database được bảo vệ để giữ dữ liệu và hoạt động của panel")
 	}
 	if err := s.checkAppRemoval(ctx, p); err != nil {

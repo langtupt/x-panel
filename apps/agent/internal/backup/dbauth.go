@@ -36,8 +36,10 @@ func dbAuth(ctx context.Context, dbs []agentproto.BackupDB) map[string]string {
 		}
 		var hash string
 		if d.Engine == "postgresql" {
+			release := apps.PGWait()
 			res, err := run.With(ctx, run.Opts{Stdin: "SELECT rolpassword FROM pg_authid WHERE rolname = '" + d.User + "';"},
 				"runuser", "-u", "postgres", "--", "psql", "-p", strconv.Itoa(apps.PGPort), "-X", "-q", "-t", "-A")
+			release()
 			if err == nil {
 				hash = strings.TrimSpace(res)
 			}
@@ -72,6 +74,7 @@ func applyDBAuth(ctx context.Context, d agentproto.BackupDB, auth map[string]str
 		return nil
 	}
 	if d.Engine == "postgresql" {
+		defer apps.PGWait()()
 		if !pgHashRe.MatchString(hash) {
 			return fmt.Errorf("invalid password hash for %s", d.User)
 		}

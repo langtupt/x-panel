@@ -289,6 +289,9 @@ func addDatabase(ctx context.Context, tw *tar.Writer, d agentproto.BackupDB, now
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
+	if d.Engine == "postgresql" {
+		defer apps.PGWait()()
+	}
 	cmd := dumpCommand(ctx, d)
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = f, &stderr
@@ -574,6 +577,9 @@ func (hw *homeWriter) abort() {
 var definerRe = regexp.MustCompile("DEFINER=`[^`]*`@`[^`]*`")
 
 func importDB(ctx context.Context, u *user.User, d agentproto.BackupDB, r io.Reader) (result error) {
+	if d.Engine == "postgresql" {
+		defer apps.PGWait()()
+	}
 	login, password, err := restoreCredentials()
 	if err != nil {
 		return err

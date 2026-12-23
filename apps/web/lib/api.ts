@@ -435,6 +435,8 @@ export interface AppInfo {
   installed_labels?: Record<string, string>;
   /** installed line → newer patch release available for it */
   updates?: Record<string, string>;
+  /** data of older versions left behind by an upgrade: version → bytes */
+  kept?: Record<string, number>;
   error?: string;
 }
 

@@ -15,6 +15,9 @@ import (
 
 // Remove only accepts installed catalog identifiers, never arbitrary paths or packages.
 func (c *Catalog) Remove(ctx context.Context, id, version string) (string, error) {
+	if id == "postgresql" {
+		return removeKeptCluster(ctx, version)
+	}
 	i := slices.IndexFunc(c.apps, func(a app) bool { return a.info.ID == id })
 	if i < 0 || !slices.Contains(c.apps[i].installed(), version) {
 		return "", fmt.Errorf("phiên bản chưa được cài")
