@@ -93,6 +93,7 @@ type Guard struct {
 	slow     sync.Mutex // one slow check at a time
 	wake     chan struct{}
 	saved    map[string]string // what each state file holds
+	adopted  time.Time         // last time adopt ran
 	busy     atomic.Int32      // panel actions that change the system are running
 }
 
@@ -321,6 +322,7 @@ func (g *Guard) adopt(classes ...string) {
 			g.base.Items[k] = v
 		}
 	}
+	g.adopted = g.now()
 	g.saveBaseline()
 }
 
@@ -724,6 +726,7 @@ func (g *Guard) slowRound(ctx context.Context, deep bool) {
 		return
 	}
 	defer g.slow.Unlock()
+	start := g.now()
 	now := collectQuick("/")
 	if deep {
 		for k, v := range collectSuid(ctx, "/") {
@@ -789,7 +792,7 @@ func (g *Guard) slowRound(ctx context.Context, deep bool) {
 	sort.Slice(fresh, func(i, j int) bool { return fresh[i].key < fresh[j].key })
 	for _, c := range fresh {
 		class, _, _ := strings.Cut(c.key, ":")
-		if g.busy.Load() > 0 && (class == "unit" || class == "cron" || class == "sshd" || class == "startup") {
+		if (g.busy.Load() > 0 || g.adopted.After(start)) && (class == "unit" || class == "cron" || class == "sshd" || class == "startup") {
 			continue // looked at again when the panel is done
 		}
 		// Accepted or taken over by a panel change in the meantime.
