@@ -442,6 +442,7 @@ func main() {
 	// Submission ports check the header From against the login.
 	go watch.Run(ctx)
 	go mail.ServeFromCheck(ctx, log)
+	go mail.ServeLoopCheck(ctx, log)
 	go mail.MigrateDMARC(ctx, log)
 	if err := srv.Listen(ctx, *socket, *group); err != nil {
 		log.Error("listen", "err", err)

@@ -473,7 +473,9 @@ func writeAtomic(path string, data []byte, mode os.FileMode, group ...string) (b
 func writeMaps(ctx context.Context, p agentproto.MailSyncParams) error {
 	var domains, boxes, aliases, senders, localSenders strings.Builder
 	for _, d := range p.Domains {
-		fmt.Fprintf(&domains, "%s OK\n", d.Domain)
+		if d.SharedHost == "" {
+			fmt.Fprintf(&domains, "%s OK\n", d.Domain)
+		}
 		// Local (unauthenticated) clients must not use hosted senders.
 		fmt.Fprintf(&localSenders, "%s REJECT Authenticate on port 587 to send as this domain\n", d.Domain)
 	}
@@ -506,8 +508,11 @@ func writeMaps(ctx context.Context, p agentproto.MailSyncParams) error {
 	for _, a := range addrs {
 		fmt.Fprintf(&senders, "%s %s\n", a, a)
 	}
+	relay, transport, rcpt := sharedMaps(p)
 	changed := false
-	for name, content := range map[string]string{"domains": domains.String(), "mailboxes": boxes.String(),
+	for name, content := range map[string]string{
+		"relay_domains": relay, "transport": transport, "shared_rcpt": rcpt,
+		"domains": domains.String(), "mailboxes": boxes.String(),
 		"aliases": aliases.String(), "senders": senders.String(), "local_senders": localSenders.String()} {
 		path := filepath.Join(mapDir, name)
 		c, err := writeAtomic(path, []byte(content), 0o644)
@@ -521,6 +526,13 @@ func writeMaps(ctx context.Context, p agentproto.MailSyncParams) error {
 			changed = true
 		}
 	}
+	if relay != "" {
+		c, err := configureShared(ctx)
+		if err != nil {
+			return err
+		}
+		changed = changed || c
+	}
 	if changed && Installed() {
 		return run.Cmd(ctx, "postfix", "reload")
 	}
@@ -532,6 +544,11 @@ func validateSync(p agentproto.MailSyncParams) error {
 	for _, d := range p.Domains {
 		if err := validate.Domain(d.Domain); err != nil {
 			return err
+		}
+		if d.SharedHost != "" {
+			if err := validate.Domain(d.SharedHost); err != nil {
+				return err
+			}
 		}
 		domains[d.Domain] = true
 	}

@@ -27,6 +27,11 @@ class Handler(SimpleHTTPRequestHandler):
   if not path.startswith("/api/"):return super().do_GET()
   if path=="/api/me":return self.send(dict(id=1,username="demo" if ROLE=="user" else "admin",role=ROLE,email="admin@example.test",impersonator=None,status="active",totp_enabled=False))
   if path=="/api/apps":return self.send(dict(apps=apps))
+  if path=="/api/mail/status":return self.send(dict(installed=True,webmail=True,hostname="panel.example.test"))
+  if path.startswith("/api/mail/domains"):
+   md=dict(id=1,user_id=1,username="admin",domain="congty.example",mailboxes=1,aliases=0,shared="",shared_host="",mx_here=True)
+   if path=="/api/mail/domains":return self.send([md])
+   return self.send(dict(md,mailbox_list=[dict(id=1,address="info@congty.example",local_part="info",quota_mb=500,used_mb=12,created_at="2026-12-01T00:00:00Z")],alias_list=[],mail_free_mb=None,dns=[dict(type="MX",name="congty.example",value="panel.example.test",priority=10)]))
   if path=="/api/system/info":return self.send(dict(ip_addresses=["203.0.113.10","2001:db8::10"],hostname="xpanel-server",os_name="Ubuntu 24.04 LTS",kernel="6.8.0-147-generic",cpu_count=4,cpu_percent=12+math.sin(time.time())*3,cpu_model="Intel Xeon Processor",architecture="amd64",boot_id="new" if reboot_at and time.time()-reboot_at>8 else "preview",uptime_sec=92342,load=[.12,.18,.09],mem_total_mb=4096,mem_used_mb=1536,swap_total_mb=2048,swap_used_mb=80,disk_total_mb=80000,disk_used_mb=19000,disk_available_mb=57000,network_rx_bytes=2134119823+int((time.time()-started)*120000),network_tx_bytes=5134119823+int((time.time()-started)*45000),quota_enabled=True,quota_mount="/"))
   if path.startswith("/api/tasks"):
    if task:

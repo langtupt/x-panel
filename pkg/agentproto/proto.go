@@ -434,6 +434,10 @@ type MailSyncParams struct {
 
 type MailDomain struct {
 	Domain string `json:"domain"`
+	// SharedHost receives mail for the addresses that do not exist here
+	// ("" = every address is here); MXHere tells where outside mail arrives.
+	SharedHost string `json:"shared_host,omitempty"`
+	MXHere     bool   `json:"mx_here,omitempty"`
 }
 
 type MailBox struct {

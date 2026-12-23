@@ -19,11 +19,13 @@ import {
   Search,
   Server,
   Settings2,
+  Share2,
   Trash2,
 } from "lucide-react";
 import { api, errMsg, genPassword, type Site } from "@/lib/api";
 import { ErrorBox, Modal } from "@/components/ui";
 import { CloudflareDNSDialog } from "@/components/cloudflare";
+import { SharedDomain, type MailShared } from "@/components/mail-shared";
 import { OwnerSelect, useHostingAccounts } from "@/components/owner";
 import { useSession } from "../session";
 
@@ -55,14 +57,14 @@ type DNSRecord = {
   value: string;
   priority?: number;
 };
-type Detail = MailDomain & {
+type Detail = MailDomain & MailShared & {
   mailbox_list: Mailbox[];
   alias_list: Alias[];
   dns: DNSRecord[];
   mail_free_mb: number | null;
 };
 type Status = { installed: boolean; webmail: boolean; hostname: string };
-type Tab = "boxes" | "aliases" | "dns" | "clients";
+type Tab = "boxes" | "aliases" | "dns" | "shared" | "clients";
 
 // Roundcube runs on its own port (separate browser origin from the panel).
 const webmailURL = () => `https://${window.location.hostname}:2096/webmail/`;
@@ -627,6 +629,7 @@ function DomainView({
   domains,
   status,
   manager,
+  admin,
   onChanged,
   onDeleted,
 }: {
@@ -634,6 +637,7 @@ function DomainView({
   domains: MailDomain[];
   status: Status | null;
   manager: boolean;
+  admin: boolean;
   onChanged: () => void;
   onDeleted: () => void;
 }) {
@@ -711,6 +715,7 @@ function DomainView({
         count: d.alias_list.length,
       },
       { id: "dns", label: "DNS", icon: Globe },
+      { id: "shared", label: translate("Dùng chung tên miền"), icon: Share2 },
       {
         id: "clients",
         label: translate("Cài đặt ứng dụng mail"),
@@ -976,6 +981,17 @@ function DomainView({
               </div>
             )}
           </>
+        )}
+
+        {tab === "shared" && (
+          <SharedDomain
+            id={d.id}
+            domain={d.domain}
+            host={host}
+            value={d}
+            admin={admin}
+            onSaved={load}
+          />
         )}
 
         {tab === "dns" && (
@@ -1309,6 +1325,7 @@ export default function MailPage() {
               domains={list ?? []}
               status={status}
               manager={manager}
+              admin={me.role === "admin"}
               onChanged={load}
               onDeleted={() => {
                 setCurrent(null);

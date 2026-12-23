@@ -65,6 +65,7 @@ if c admin GET /mail/status >/dev/null && [ "$(jq -r .installed /tmp/out)" = tru
   MAIL=1
   c admin POST /mail/domains "{\"user_id\":$U,\"domain\":\"bkmail.example.com\"}" >/dev/null; MD=$(jq .id /tmp/out)
   c admin POST /mail/domains/$MD/mailboxes '{"local_part":"info","password":"MailPass12345"}' >/dev/null
+  expect "$(c admin PUT /mail/domains/$MD/shared '{"shared":"google","mx_here":false}')" 200 "mail domain shared with Google"
   printf 'From: info@bkmail.example.com\r\nTo: info@bkmail.example.com\r\nSubject: keep-me\r\n\r\nbody\r\n' > /tmp/m.eml
   curl -s --url smtp://127.0.0.1:587 --ssl-reqd -k --mail-from info@bkmail.example.com --mail-rcpt info@bkmail.example.com \
     --user info@bkmail.example.com:MailPass12345 -T /tmp/m.eml && sleep 3
@@ -137,6 +138,7 @@ MYSQL_PWD='Wrong-Pass_12345!' mariadb -N --protocol=TCP -h 127.0.0.1 -u bkcust_s
 c cust GET /cron >/dev/null; jq -e '[.[] | select(.command == "echo nightly")] | length == 1' /tmp/out >/dev/null && ok "cron job recreated" || bad "cron job missing"
 if [ $MAIL = 1 ]; then
   n=$(curl -sk "imaps://127.0.0.1/" -u info@bkmail.example.com:MailPass12345 -X 'STATUS INBOX (MESSAGES)' | grep -o 'MESSAGES [0-9]*' | awk '{print $2}')
+  c cust GET /mail/domains >/dev/null; expect "$(jq -r '.[]|select(.domain=="bkmail.example.com")|"\(.shared) \(.shared_host) \(.mx_here)"' /tmp/out)" "google smtp.google.com false" "shared mail domain comes back as it was"
   [ "${n:-0}" -ge 1 ] && ok "mailbox recreated, old password works, mail back ($n)" || bad "mailbox not usable after move"
 fi
 

@@ -13,15 +13,20 @@ import (
 )
 
 type Domain struct {
-	ID        int64     `json:"id"`
-	UserID    int64     `json:"user_id"`
-	Username  string    `json:"username"`
-	Domain    string    `json:"domain"`
-	DKIMName  string    `json:"dkim_name"`
-	DKIMValue string    `json:"dkim_value"`
-	Mailboxes int       `json:"mailboxes"`
-	Aliases   int       `json:"aliases"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        int64  `json:"id"`
+	UserID    int64  `json:"user_id"`
+	Username  string `json:"username"`
+	Domain    string `json:"domain"`
+	DKIMName  string `json:"dkim_name"`
+	DKIMValue string `json:"dkim_value"`
+	// Other provider of the domain ("" = none), its mail server, and whether
+	// outside mail arrives here first.
+	Shared     string    `json:"shared"`
+	SharedHost string    `json:"shared_host"`
+	MXHere     bool      `json:"mx_here"`
+	Mailboxes  int       `json:"mailboxes"`
+	Aliases    int       `json:"aliases"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 type Mailbox struct {
@@ -68,13 +73,13 @@ func mapErr(err error) error {
 	return err
 }
 
-const domainCols = `SELECT d.id, d.user_id, u.username, d.domain, d.dkim_name, d.dkim_value,
+const domainCols = `SELECT d.id, d.user_id, u.username, d.domain, d.dkim_name, d.dkim_value, d.shared, d.shared_host, d.mx_here,
 	(SELECT count(*) FROM mailboxes m WHERE m.domain_id=d.id), (SELECT count(*) FROM mail_aliases a WHERE a.domain_id=d.id),
 	d.created_at FROM mail_domains d JOIN users u ON u.id=d.user_id`
 
 func scanDomain(row pgx.Row) (*Domain, error) {
 	var d Domain
-	err := row.Scan(&d.ID, &d.UserID, &d.Username, &d.Domain, &d.DKIMName, &d.DKIMValue, &d.Mailboxes, &d.Aliases, &d.CreatedAt)
+	err := row.Scan(&d.ID, &d.UserID, &d.Username, &d.Domain, &d.DKIMName, &d.DKIMValue, &d.Shared, &d.SharedHost, &d.MXHere, &d.Mailboxes, &d.Aliases, &d.CreatedAt)
 	return &d, mapErr(err)
 }
 
@@ -127,6 +132,11 @@ func (r *Repo) DeleteDomain(ctx context.Context, id int64) error {
 func (r *Repo) SetDKIM(ctx context.Context, domain, name, value string) error {
 	_, err := r.q.Exec(ctx, `UPDATE mail_domains SET dkim_name=$2, dkim_value=$3 WHERE domain=$1
 		AND (dkim_name<>$2 OR dkim_value<>$3)`, domain, name, value)
+	return err
+}
+
+func (r *Repo) SetShared(ctx context.Context, id int64, shared, host string, mxHere bool) error {
+	_, err := r.q.Exec(ctx, `UPDATE mail_domains SET shared=$2, shared_host=$3, mx_here=$4 WHERE id=$1`, id, shared, host, mxHere)
 	return err
 }
 
