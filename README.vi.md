@@ -351,6 +351,11 @@ Trang Email hiện mức đã dùng của từng hộp thư.
 
 Chi tiết: **[docs/BAO-MAT.md](docs/BAO-MAT.md)**
 
+## Bảo vệ hệ thống (AI)
+
+Canh máy chủ 24/7: phát hiện xâm nhập, webshell, đào coin, flood, SSH key và dịch vụ lạ; tự ngăn chặn, hoàn tác được; AI (Claude hoặc
+OpenAI, dùng API key của bạn) điều tra và viết báo cáo. Tắt sẵn. Xem [docs/BAO-VE-AI.md](docs/BAO-VE-AI.md).
+
 ## Cảnh báo Telegram, Zalo và Cloudflare
 
 - **Cảnh báo** qua bot Telegram và Zalo của chính tài khoản: website lỗi, sắp đầy ổ đĩa, SSL sắp hết hạn, sao lưu thất bại,

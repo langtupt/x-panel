@@ -44,6 +44,7 @@ import {
   Settings2,
   ShieldAlert,
   ShieldCheck,
+  Siren,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -146,6 +147,13 @@ const NAV: NavItem[] = [
     roles: ["admin"],
     icon: BrickWall,
     group: "Quản lý",
+  },
+  {
+    href: "/guard/",
+    label: "Bảo vệ hệ thống (AI)",
+    roles: ["admin"],
+    icon: Siren,
+    group: "Hệ thống",
   },
   {
     href: "/malware/",

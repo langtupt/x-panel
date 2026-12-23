@@ -76,6 +76,7 @@ func (s *Server) Background(ctx context.Context) {
 	go s.accounts.RunAutoUpdate(ctx)
 	go s.accounts.RunExpiry(ctx)
 	go s.accounts.RunAlerts(ctx)
+	go s.accounts.RunGuard(ctx)
 }
 
 func (s *Server) Handler() http.Handler {
@@ -218,6 +219,13 @@ func (s *Server) Handler() http.Handler {
 			r.Group(func(r chi.Router) {
 				r.Use(requireRole(users.RoleAdmin))
 				r.Get("/system/info", s.handleSystemInfo)
+				r.Get("/guard", s.handleGuard)
+				r.Put("/guard", s.handleSaveGuard)
+				r.Post("/guard/switch", s.handleGuardSwitch)
+				r.Post("/guard/test-ai", s.handleGuardTestAI)
+				r.Get("/guard/incidents/{id}", s.handleGuardIncident)
+				r.Post("/guard/incidents/{id}/{action}", s.handleGuardIncidentAction)
+				r.Post("/guard/actions/{id}/{action}", s.handleGuardAction)
 				r.Get("/settings/smtp", s.handleSMTPSettings)
 				r.Put("/settings/smtp", s.handleSaveSMTP)
 				r.Post("/settings/smtp/test", s.handleTestSMTP)

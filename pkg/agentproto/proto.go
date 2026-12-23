@@ -648,6 +648,8 @@ type MalwareClamdParams struct {
 type MalwareScanParams struct {
 	Username string `json:"username"`
 	Since    int64  `json:"since,omitempty"`
+	// Built-in rules only, without ClamAV: the guard's frequent quick check.
+	RulesOnly bool `json:"rules_only,omitempty"`
 }
 
 type MalwareFinding struct {

@@ -21,6 +21,7 @@ import (
 	"xpanel/apps/agent/internal/files"
 	"xpanel/apps/agent/internal/firewall"
 	"xpanel/apps/agent/internal/ftp"
+	"xpanel/apps/agent/internal/guard"
 	"xpanel/apps/agent/internal/mail"
 	"xpanel/apps/agent/internal/malware"
 	"xpanel/apps/agent/internal/mysqldb"
@@ -52,6 +53,12 @@ func main() {
 	// Confined malware scanner helper (see package malware).
 	if len(os.Args) > 1 && os.Args[1] == "malscan" {
 		malware.HelperMain(os.Args[2:])
+		return
+	}
+
+	// Emergency stop and undo of the system guard, for use over SSH.
+	if len(os.Args) > 1 && os.Args[1] == "guard" {
+		guard.CLIMain(os.Args[2:])
 		return
 	}
 
@@ -115,6 +122,37 @@ func main() {
 	}
 
 	srv := server.New(log)
+	watch := guard.New(log)
+	srv.Around = func(action string, fn func()) {
+		switch action {
+		case agentproto.ActionAppsInstall, agentproto.ActionAppsRemove, agentproto.ActionPHPInstall, agentproto.ActionPHPManageApply,
+			agentproto.ActionPMAInstall, agentproto.ActionMalwareInstall, agentproto.ActionMalwareClamd, agentproto.ActionMailSync, agentproto.ActionCronSync,
+			agentproto.ActionSiteBuild, agentproto.ActionFirewallApply:
+			watch.PanelAction(fn)
+		default:
+			fn()
+		}
+	}
+	srv.Register(agentproto.ActionGuardConfigure, server.Typed(watch.Configure))
+	srv.Register(agentproto.ActionGuardStatus, func(context.Context, json.RawMessage) (any, error) { return watch.Status(), nil })
+	srv.Register(agentproto.ActionGuardEvents, server.Typed(func(_ context.Context, p agentproto.GuardEventsParams) (any, error) {
+		return watch.Events(p), nil
+	}))
+	srv.Register(agentproto.ActionGuardAct, server.Typed(func(ctx context.Context, p agentproto.GuardAction) (any, error) {
+		return watch.Act(ctx, p)
+	}))
+	srv.Register(agentproto.ActionGuardUndo, server.Typed(func(ctx context.Context, p agentproto.GuardRef) (any, error) {
+		return watch.Undo(ctx, p)
+	}))
+	srv.Register(agentproto.ActionGuardEvidence, server.Typed(func(ctx context.Context, p agentproto.GuardEvidenceParams) (any, error) {
+		return watch.Evidence(ctx, p)
+	}))
+	srv.Register(agentproto.ActionGuardAccept, server.Typed(func(_ context.Context, p agentproto.GuardAcceptParams) (any, error) {
+		return watch.Accept(p)
+	}))
+	srv.Register(agentproto.ActionGuardSwitch, server.Typed(func(_ context.Context, p agentproto.GuardSwitchParams) (any, error) {
+		return watch.Switch(p)
+	}))
 	srv.Register(agentproto.ActionSystemReboot, func(ctx context.Context, _ json.RawMessage) (any, error) { return nil, sysinfo.Reboot(ctx) })
 	srv.Register(agentproto.ActionUpdateStart, server.Typed(func(ctx context.Context, p agentproto.UpdateParams) (any, error) {
 		return nil, selfupdate.Start(ctx, p.Version)
@@ -402,6 +440,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	// Submission ports check the header From against the login.
+	go watch.Run(ctx)
 	go mail.ServeFromCheck(ctx, log)
 	go mail.MigrateDMARC(ctx, log)
 	if err := srv.Listen(ctx, *socket, *group); err != nil {

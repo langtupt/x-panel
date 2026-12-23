@@ -20,9 +20,17 @@ func init() {
 			Messages []struct {
 				Content string `json:"content"`
 			} `json:"messages"`
+			Format struct {
+				Type string `json:"type"`
+			} `json:"response_format"`
 		}
 		json.NewDecoder(r.Body).Decode(&req)
 		user := req.Messages[len(req.Messages)-1].Content
+		if req.Format.Type == "json_schema" { // the system guard
+			json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": guardAnswer(user)}}},
+				"usage": map[string]int{"prompt_tokens": 1000, "completion_tokens": 200}})
+			return
+		}
 		file := user
 		if i := strings.Index(user, "<<<FILE\n"); i >= 0 {
 			file = strings.TrimSuffix(user[i+8:], "\nFILE>>>")

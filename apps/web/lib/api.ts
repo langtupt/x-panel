@@ -18,7 +18,7 @@ export interface User {
   status: Status;
   created_at: string;
   expires_at: string | null; // hosting expiry (date)
-  suspend_reason: "" | "manual" | "expired";
+  suspend_reason: "" | "manual" | "expired" | "guard";
 }
 
 export interface Limits {

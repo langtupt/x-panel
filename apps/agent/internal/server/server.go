@@ -26,6 +26,8 @@ type Server struct {
 	handlers map[string]Handler
 	raw      map[string]http.HandlerFunc
 	log      *slog.Logger
+	// Around runs an action that changes the system's configuration.
+	Around func(action string, fn func())
 }
 
 func New(log *slog.Logger) *Server {
@@ -106,8 +108,19 @@ func (s *Server) handleCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	start := time.Now()
-	data, err := h(r.Context(), req.Params)
-	s.log.Info("action", "action", req.Action, "ok", err == nil, "dur", time.Since(start))
+	var data any
+	var err error
+	call := func() { data, err = h(r.Context(), req.Params) }
+	if s.Around != nil {
+		s.Around(req.Action, call)
+	} else {
+		call()
+	}
+	level := slog.LevelInfo
+	if err == nil && (req.Action == agentproto.ActionGuardStatus || req.Action == agentproto.ActionGuardEvents) {
+		level = slog.LevelDebug // asked every few seconds
+	}
+	s.log.Log(r.Context(), level, "action", "action", req.Action, "ok", err == nil, "dur", time.Since(start))
 	writeResp(w, data, err)
 }
 

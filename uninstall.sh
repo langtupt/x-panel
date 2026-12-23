@@ -90,6 +90,7 @@ q systemctl daemon-reload
 q systemctl reset-failed
 q nft delete table inet xpanel_apps
 q nft delete table inet xpanel_fw
+q nft delete table inet xpanel_guard
 # Parent of the per-account slices; transient, but stop it now.
 q systemctl stop xpanel.slice
 
@@ -136,7 +137,7 @@ say "Removing panel files, configuration and panel database"
 (cd /tmp && runuser -u postgres -- psql -c "DROP ROLE IF EXISTS xpanel" >/dev/null 2>&1) || true
 
 rm -f /etc/nginx/conf.d/xpanel-panel.conf /etc/nginx/conf.d/xpanel-webmail.conf /etc/nginx/conf.d/xpanel-dbtools.conf \
-      /etc/nginx/conf.d/00-xpanel-tuning.conf /etc/nginx/conf.d/xpanel-ratelimit.conf /etc/nginx/conf.d/xpanel-default.conf
+      /etc/nginx/conf.d/00-xpanel-tuning.conf /etc/nginx/conf.d/xpanel-ratelimit.conf /etc/nginx/conf.d/xpanel-guard.conf /etc/nginx/conf.d/xpanel-default.conf
 # Give the package its default site back when nginx stays installed.
 if [ -f /etc/nginx/sites-available/default ] && [ ! -e /etc/nginx/sites-enabled/default ]; then
   ln -s /etc/nginx/sites-available/default /etc/nginx/sites-enabled/default
@@ -158,7 +159,7 @@ else
   rm -rf /opt/xpanel/bin /opt/xpanel/web /opt/xpanel/phpmyadmin /opt/xpanel/adminer /opt/xpanel/roundcube \
          /var/lib/xpanel/acme* /var/lib/xpanel/pma-tmp /var/lib/xpanel/webmail /var/lib/xpanel/backup-tmp \
          /etc/xpanel/xpanel.env /etc/xpanel/agent.env /etc/xpanel/nginx /run/xpanel /run/xpanel-api \
-         /etc/xpanel/firewall.json /var/lib/xpanel/quarantine /var/lib/xpanel/bans
+         /etc/xpanel/firewall.json /etc/xpanel/guard.json /etc/xpanel/guard.off /var/lib/xpanel/guard /var/lib/xpanel/quarantine /var/lib/xpanel/bans
 fi
 rm -f /usr/local/sbin/xpanel-uninstall /etc/logrotate.d/xpanel-nginx /etc/sysctl.d/90-xpanel.conf /etc/systemd/journald.conf.d/90-xpanel.conf \
       /etc/mysql/mariadb.conf.d/90-xpanel.cnf /etc/fail2ban/jail.d/xpanel.conf /etc/fail2ban/jail.d/xpanel-mail.conf \
