@@ -151,6 +151,10 @@ sleep 1
 check 15 "reverse shell noticed" has "guard_events WHERE event->>'kind'='reverse_shell'"
 rs_gone() { ! pgrep -u gdcust -x bash; }; check 15 "reverse shell stopped" rs_gone
 /tmp/../usr/bin/sleep 5 & wait $!   # an administrator's own command
+# Services write to the journal through a socket: not a connection.
+systemd-run -q --unit=xp-svc-root bash -c 'sleep 40; :'; systemd-run -q --unit=xp-svc-cust --uid=gdcust bash -c 'until (echo > /dev/tcp/127.0.0.1/9) 2>/dev/null; do sleep 1; done'
+sleep 12; systemctl is-active -q xp-svc-root && systemctl is-active -q xp-svc-cust && ok "shell services and port checks are left alone" || bad "an ordinary shell service was stopped"
+systemctl stop xp-svc-root xp-svc-cust 2>/dev/null; systemctl reset-failed xp-svc-root xp-svc-cust 2>/dev/null
 cp /usr/bin/sleep /tmp/xp-guard-test; /tmp/xp-guard-test 25 & sleep 7
 pgrep -x xp-guard-test >/dev/null && ok "root's own program in /tmp is only reported" || bad "root's own test program was stopped"
 pkill -x xp-guard-test; rm -f /tmp/xp-guard-test

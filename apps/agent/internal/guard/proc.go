@@ -21,7 +21,7 @@ type Proc struct {
 	Exe       string
 	Cwd       string
 	Ticks     uint64 // CPU used
-	Socket    bool   // stdin or stdout is a network socket
+	Socket    bool   // a shell whose stdin or stdout is a network connection
 }
 
 func readProc(root string, pid int) (Proc, bool) {
@@ -61,11 +61,27 @@ func readProc(root string, pid int) (Proc, bool) {
 	p.Exe, _ = os.Readlink(filepath.Join(dir, "exe"))
 	p.Cwd, _ = os.Readlink(filepath.Join(dir, "cwd"))
 	for _, fd := range []string{"0", "1"} {
-		if l, _ := os.Readlink(filepath.Join(dir, "fd", fd)); strings.HasPrefix(l, "socket:") {
-			p.Socket = true
+		l, _ := os.Readlink(filepath.Join(dir, "fd", fd))
+		inode, ok := strings.CutPrefix(l, "socket:[")
+		if ok && !p.Socket && (shellComm.MatchString(p.Comm) || shellComm.MatchString(filepath.Base(p.Exe))) {
+			p.Socket = netSocket(dir, strings.TrimSuffix(inode, "]"))
 		}
 	}
 	return p, true
+}
+
+// netSocket tells a network connection from a local (unix) socket, which every
+// systemd service has as its output: that is how it reaches the journal.
+func netSocket(dir, inode string) bool {
+	for _, n := range []string{"tcp", "tcp6", "udp", "udp6"} {
+		b, _ := os.ReadFile(filepath.Join(dir, "net", n))
+		for _, l := range strings.Split(string(b), "\n") {
+			if f := strings.Fields(l); len(f) > 9 && f[9] == inode {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func readProcs(root string, users map[int]string) map[int]Proc {
@@ -87,7 +103,9 @@ func readProcs(root string, users map[int]string) map[int]Proc {
 var (
 	minerName = regexp.MustCompile(`(?i)^(xmrig|xmr-stak|minerd|cpuminer|kinsing|kdevtmpfsi|kthreaddi|cryptonight|nbminer|t-rex|lolminer|srbminer)`)
 	minerArgs = regexp.MustCompile(`(?i)(stratum\+(tcp|ssl|tls)://|--donate-level|--coin[= ]|--algo[= ](rx|cn|kawpow|ethash)|\b(pool\.)?(minexmr|supportxmr|moneroocean|nanopool|hashvault)\.)`)
-	revShell  = regexp.MustCompile(`(/dev/(tcp|udp)/|\b(nc|ncat|netcat)\b.*\s-(e|c)\s|\bsocat\b.*\b(exec|EXEC|system|SYSTEM):|pty\.spawn|fsockopen\(.*(/bin/)?(ba|da)?sh)`)
+	// "echo > /dev/tcp/host/80" only asks whether a port is open; a reverse
+	// shell needs both directions.
+	revShell  = regexp.MustCompile(`((>&|<>)\s*/dev/(tcp|udp)/|\bsh\s+-i\b.*/dev/(tcp|udp)/|\b(nc|ncat|netcat)\b.*\s-(e|c)\s|\bsocat\b.*\b(exec|EXEC|system|SYSTEM):|pty\.spawn|fsockopen\(.*(/bin/)?(ba|da)?sh)`)
 	shellComm = regexp.MustCompile(`^(sh|bash|dash|zsh|ksh)$`)
 	fetchPipe = regexp.MustCompile(`\b(curl|wget)\b.*\|\s*(sudo\s+)?(ba|da)?sh\b`)
 )
