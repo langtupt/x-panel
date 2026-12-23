@@ -31,6 +31,11 @@ cp -r "$ROOT/deploy" "$OUT/deploy"
 rm -f "$OUT/deploy/docker-compose.dev.yml"
 install -m 0755 "$ROOT/installer/install.sh" "$ROOT/installer/enable-quota.sh" "$ROOT/installer/tuning.sh" "$ROOT/uninstall.sh" "$OUT/"
 
+# Never pack a release without its programs or web UI.
+for f in bin/xpanel-api bin/xpanel-agent web/index.html install.sh tuning.sh; do
+  [ -s "$OUT/$f" ] || { echo "Missing from the release: $f" >&2; exit 1; }
+done
+
 tar -C "$ROOT/dist" -czf "$OUT.tar.gz" "xpanel-linux-$ARCH"
 (cd "$ROOT/dist" && sha256sum "xpanel-linux-$ARCH.tar.gz" >"xpanel-linux-$ARCH.tar.gz.sha256")
 echo "==> $OUT.tar.gz"
