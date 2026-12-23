@@ -33,6 +33,11 @@ const (
 	agentBin   = "/opt/xpanel/bin/xpanel-agent"
 )
 
+// floodRetry is how many refused requests in two minutes get an address
+// banned. A few visitors sharing one address can exceed the limit with one
+// large page each; only a program keeps going like this.
+const floodRetry = 1000
+
 var mu sync.Mutex
 
 // Defaults is the configuration of a new install.
@@ -186,7 +191,7 @@ func nginxRateConf(c agentproto.FirewallConfig) string {
 			fmt.Fprintf(&b, " burst=%d nodelay", c.HTTPBurst)
 		}
 		b.WriteString(";\n")
-		b.WriteString("limit_req_status 429;\nlimit_req_log_level warn;\n")
+		b.WriteString("limit_req_status 429;\nlimit_req_log_level error;\n") // websites log from "error" up, and fail2ban reads it
 	}
 	if c.HTTPConn > 0 {
 		fmt.Fprintf(&b, "limit_conn_zone $xp_limit_key zone=xp_conn:20m;\nlimit_conn xp_conn %d;\n", c.HTTPConn)
@@ -219,7 +224,7 @@ func jailConf(c agentproto.FirewallConfig) string {
 	if c.FloodBan && c.HTTPRate > 0 {
 		b.WriteString("\n[nginx-limit-req]\nenabled = true\nbackend = auto\nport = http,https\n" +
 			"logpath = /var/log/nginx/error.log\n          /var/log/nginx/xpanel/*.error.log\n" +
-			"maxretry = 20\nfindtime = 2m\nbantime = 30m\n")
+			fmt.Sprintf("maxretry = %d\nmaxmatches = 10\nfindtime = 2m\nbantime = 30m\n", floodRetry))
 	}
 	return b.String()
 }

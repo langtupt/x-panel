@@ -39,6 +39,35 @@ expect "$(c admin PUT /firewall "$(echo "$CFG" | jq -c '.block = ["127.0.0.1"]')
 expect "$(c admin PUT /firewall "$(echo "$CFG" | jq -c '.block = ["1.2.3.4; flush ruleset"]')")" 400 "malformed address refused"
 expect "$(c admin POST /firewall/ban '{"ip":"127.0.0.1","minutes":5}')" 400 "cannot ban your own IP"
 
+echo "### several visitors behind one address"
+# They come from a network of their own: fail2ban ignores the server's addresses.
+VIS=198.18.0.2
+net_down() { ip link del xpv0 2>/dev/null; ip netns del xpv 2>/dev/null; }
+net_down; ip netns add xpv && ip link add xpv0 type veth peer name xpv1 netns xpv && ip addr add 198.18.0.1/30 dev xpv0 && ip link set xpv0 up &&
+  ip -n xpv addr add $VIS/30 dev xpv1 && ip -n xpv link set xpv1 up || bad "test network"
+f2b() { fail2ban-client status nginx-limit-req 2>/dev/null | grep -q "Banned IP list:.*$VIS"; }
+# visitors <n>: each loads a page with 113 files at the same moment.
+visitors() { for v in $(seq "$1"); do ip netns exec xpv curl -s --connect-timeout 3 --max-time 15 --parallel --parallel-max 100 -H "Host: fw.example.com" -o /dev/null -w '%{http_code}\n' "http://198.18.0.1/?[1-113]" 2>/dev/null & done | sort | uniq -c | tr '\n' ' '; }
+sets() { (cd /tmp && runuser -u postgres -- psql -d xpanel -tAqc "$1"); }
+limits() { base | jq -c '[.http_rate, .http_burst, .http_conn]'; }
+raise() { # as after an update from an older version
+  sets "DELETE FROM settings WHERE key = 'firewall_http_limits'"; systemctl restart xpanel-api
+  for _ in $(seq 60); do [ -n "$(sets "SELECT 1 FROM settings WHERE key = 'firewall_http_limits'")" ] && break; sleep .5; done; }
+OLD=$(echo "$CFG" | jq -c '.http_rate = 30 | .http_burst = 100 | .http_conn = 100')
+expect "$(c admin PUT /firewall "$OLD")" 200 "limits of older versions"; raise
+expect "$(limits)" "[100,300,300]" "raised once by the update"
+grep -q "burst=300" /etc/nginx/conf.d/xpanel-ratelimit.conf && ok "nginx follows" || bad "nginx keeps the old burst"
+codes=$(visitors 3); echo "$codes" | grep -q " 429" && bad "3 visitors: $codes" || ok "3 visitors get every file ($codes)"
+sleep 12; codes=$(visitors 5); sleep 4; f2b && bad "address banned by 5 visitors ($codes)" || ok "5 visitors at once do not get the address banned ($codes)"
+c admin PUT /firewall "$OLD" >/dev/null; systemctl restart xpanel-api; for _ in $(seq 60); do [ "$(curl -sk -o /dev/null -w '%{http_code}' $B/api/health)" = 200 ] && break; sleep .5; done; sleep 2
+expect "$(limits)" "[30,100,100]" "values set afterwards are kept"
+c admin PUT /firewall "$(echo "$CFG" | jq -c '.http_rate = 10 | .http_burst = 20')" >/dev/null; raise
+expect "$(limits | jq -c '.[0:2]')" "[10,20]" "tighter limits are kept"
+sleep 3; ip netns exec xpv curl -s --connect-timeout 3 --max-time 15 -H "Host: fw.example.com" -o /dev/null "http://198.18.0.1/?[1-3000]" 2>/dev/null
+for _ in $(seq 20); do f2b && break; sleep .5; done; f2b && ok "a real flood still gets the address banned" || bad "flood not banned"
+c admin POST /firewall/unban "{\"ip\":\"$VIS\"}" >/dev/null; fail2ban-client set nginx-limit-req unbanip "$VIS" >/dev/null 2>&1; net_down
+expect "$(c admin PUT /firewall "$CFG")" 200 "restore"
+
 echo "### HTTP flood limit"
 expect "$(c admin PUT /firewall "$(echo "$CFG" | jq -c '.http_rate = 5 | .http_burst = 5 | .flood_ban = false | .block = ["198.51.100.0/24"]')")" 200 "tight limits applied"
 nft list set inet xpanel_fw deny4 | grep -q "198.51.100.0/24" && ok "deny list in nftables" || bad "deny list missing"

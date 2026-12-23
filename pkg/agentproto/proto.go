@@ -800,9 +800,29 @@ type FirewallBanParams struct {
 	Reason  string `json:"reason"`
 }
 
-// DefaultFirewall is the firewall of a new install.
+// RaiseHTTPLimits brings the per-IP HTTP limits of an older install up to the
+// present defaults. Limits turned off stay off; if the administrator made any
+// of them tighter than the old defaults (30/s, burst 100, 100 at once), all
+// are kept as they are.
+func (c FirewallConfig) RaiseHTTPLimits() FirewallConfig {
+	if c.HTTPRate > 0 && (c.HTTPRate < 30 || c.HTTPBurst < 100) || c.HTTPConn > 0 && c.HTTPConn < 100 {
+		return c
+	}
+	d := DefaultFirewall()
+	if c.HTTPRate > 0 {
+		c.HTTPRate, c.HTTPBurst = max(c.HTTPRate, d.HTTPRate), max(c.HTTPBurst, d.HTTPBurst)
+	}
+	if c.HTTPConn > 0 {
+		c.HTTPConn = max(c.HTTPConn, d.HTTPConn)
+	}
+	return c
+}
+
+// DefaultFirewall is the firewall of a new install. The HTTP limits leave room
+// for many visitors behind one address (hotel or office Wi-Fi, mobile
+// networks): one page can take more than 100 requests.
 func DefaultFirewall() FirewallConfig {
-	return FirewallConfig{Enabled: true, SynRate: 100, ConnLimit: 300, HTTPRate: 30, HTTPBurst: 100, HTTPConn: 100,
+	return FirewallConfig{Enabled: true, SynRate: 100, ConnLimit: 300, HTTPRate: 100, HTTPBurst: 300, HTTPConn: 300,
 		MaxRetry: 6, FindMin: 10, BanMin: 60, Increment: true, FloodBan: true,
 		PanelIPFails: 10, PanelBanMin: 60, AccountFails: 10, AccountLockMin: 15, Allow: []string{}, Block: []string{}}
 }
@@ -817,3 +837,6 @@ type UpdateStatus struct {
 	Running bool   `json:"running"`
 	Log     string `json:"log"`
 }
+
+// HTTPLimits returns the per-IP HTTP limits, for comparing.
+func (c FirewallConfig) HTTPLimits() [3]int { return [3]int{c.HTTPRate, c.HTTPBurst, c.HTTPConn} }

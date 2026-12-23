@@ -15,7 +15,10 @@ import (
 	"xpanel/pkg/agentproto"
 )
 
-const firewallKey = "firewall"
+const (
+	firewallKey   = "firewall"
+	httpLimitsKey = "firewall_http_limits" // set once the limits of older versions were raised
+)
 
 func (s *Service) firewallConfig(ctx context.Context) (agentproto.FirewallConfig, bool, error) {
 	c := agentproto.DefaultFirewall()
@@ -52,15 +55,27 @@ func (s *Service) initFirewall(ctx context.Context) error {
 		return err
 	}
 	s.setLoginPolicy(c)
+	repo := settings.NewRepo(s.pool)
 	if stored {
-		return nil // the agent restores its own copy at boot
+		// Once: an administrator may set the old values again afterwards.
+		done, err := repo.Get(ctx, httpLimitsKey)
+		if err != nil || done != "" {
+			return err // the agent restores its own copy at boot
+		}
+		if c.RaiseHTTPLimits().HTTPLimits() == c.HTTPLimits() {
+			return repo.Set(ctx, httpLimitsKey, "1")
+		}
+		c = c.RaiseHTTPLimits()
 	}
 	applied, err := s.applyFirewall(ctx, c)
 	if err != nil {
 		return err
 	}
 	b, _ := json.Marshal(applied)
-	return settings.NewRepo(s.pool).Set(ctx, firewallKey, string(b))
+	if err := repo.Set(ctx, firewallKey, string(b)); err != nil {
+		return err
+	}
+	return repo.Set(ctx, httpLimitsKey, "1")
 }
 
 func (s *Service) applyFirewall(ctx context.Context, c agentproto.FirewallConfig) (agentproto.FirewallConfig, error) {

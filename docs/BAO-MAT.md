@@ -52,13 +52,16 @@ Trang **Tường lửa** được bật sẵn khi cài đặt với các giá tr
 |---|---|---|
 | Kết nối TCP mới mỗi IP | 100/giây | Bỏ gói SYN vượt mức (nftables) |
 | Kết nối đồng thời tới 80/443 mỗi IP | 300 | Vượt mức bị từ chối |
-| Request HTTP mỗi IP | 30/giây, burst 100 | nginx trả `429` |
-| Request HTTP đồng thời mỗi IP | 100 | nginx trả `429` |
-| IP liên tục vượt giới hạn request | chặn 30 phút | jail fail2ban `nginx-limit-req` |
+| Request HTTP mỗi IP | 100/giây, burst 300 | nginx trả `429` |
+| Request HTTP đồng thời mỗi IP | 300 | nginx trả `429` |
+| IP bị từ chối 1000 request trong 2 phút | chặn 30 phút | jail fail2ban `nginx-limit-req` |
 | SSH/SFTP, FTP, SMTP, IMAP/POP3 | sai 6 lần / 10 phút → chặn 60 phút | fail2ban; IP tái phạm bị chặn lâu gấp đôi mỗi lần, tối đa 1 tuần |
 | Đăng nhập panel theo IP | sai 10 lần / 15 phút → chặn IP 60 phút | |
 | Đăng nhập panel theo tài khoản | sai 10 lần / 15 phút → khóa 15 phút | Chủ tài khoản nhận thông báo |
 
+- **Nhiều khách chung một IP** (Wi-Fi khách sạn, văn phòng, mạng di động): giới hạn tính theo IP, mà một trang có thể
+  tải hơn 100 file, nên mức mặc định đủ cho nhiều người cùng mở trang. Nếu khách vẫn thiếu ảnh (lỗi 429), nâng burst
+  hoặc thêm IP nơi đó vào "Luôn cho phép".
 - **Luôn cho phép:** IP hoặc dải mạng trong danh sách này không bao giờ bị giới hạn hay chặn. Nên thêm IP văn phòng
   của bạn vào đây. Panel không cho lưu danh sách chặn có chứa IP bạn đang dùng.
 - **Luôn chặn:** mọi gói tin từ IP hoặc dải mạng này bị bỏ.
