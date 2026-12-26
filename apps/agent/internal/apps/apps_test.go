@@ -68,3 +68,10 @@ func TestSortVersionsDesc(t *testing.T) {
 		t.Fatalf("got %v", v)
 	}
 }
+
+func TestStableNodeSkipsPreReleases(t *testing.T) {
+	got := stableNode([]nodeRelease{{Version: "v27.0.0-alpha.0.5.0"}, {Version: "v26.15.1", LTS: "Lithium"}, {Version: "v24.24.0", LTS: "Krypton"}})
+	if len(got) != 2 || got[0].Version != "v26.15.1" {
+		t.Fatalf("got %+v", got)
+	}
+}

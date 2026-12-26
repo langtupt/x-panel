@@ -23,6 +23,7 @@ Review of the API, the agent, the installer and every page of the web UI.
 - Backups include deploy commands and per-site PHP settings.
 - Passwords over 72 bytes gave an internal error; email addresses with a display name were accepted.
 - Traffic between the last reading and a log rotation was not counted.
+- Node.js pre-releases (27 alpha) were offered, and became the version of every website without a chosen one. Only stable versions are offered.
 - Installing or removing packages waits for another running `apt` instead of failing.
 - Ended sessions (30 days) and finished tasks (90 days) are pruned.
 

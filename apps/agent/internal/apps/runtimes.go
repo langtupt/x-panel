@@ -53,7 +53,13 @@ type nodeRelease struct {
 func nodeReleases(ctx context.Context) ([]nodeRelease, error) {
 	var rel []nodeRelease
 	err := fetch.JSON(ctx, "https://nodejs.org/dist/index.json", &rel)
-	return rel, err
+	return stableNode(rel), err
+}
+
+// stableNode drops pre-releases, which nodejs.org lists too since 27
+// ("v27.0.0-alpha.0"): websites without a chosen version run the newest one.
+func stableNode(rel []nodeRelease) []nodeRelease {
+	return slices.DeleteFunc(rel, func(r nodeRelease) bool { return strings.Contains(r.Version, "-") })
 }
 
 func nodeArch() string {

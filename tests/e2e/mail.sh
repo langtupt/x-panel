@@ -108,6 +108,7 @@ curl -sk --max-time 40 "imaps://127.0.0.1/" -u boss@corp.example.com:NewBoss1234
 c admin PATCH /users/$U/status '{"status":"suspended"}' >/dev/null
 curl -sk --max-time 40 "imaps://127.0.0.1/" -u info@corp.example.com:MailPass12345 >/dev/null 2>&1 && bad "suspended account mailbox logs in" || ok "suspended account mailboxes locked"
 c admin PATCH /users/$U/status '{"status":"active"}' >/dev/null
+c cust POST /auth/login '{"username":"mailcust","password":"Client12345"}' >/dev/null # the suspension ended its session
 curl -sk --max-time 40 "imaps://127.0.0.1/" -u info@corp.example.com:MailPass12345 >/dev/null 2>&1 && ok "reactivated mailbox logs in" || bad "mailbox still locked"
 
 echo "### Roundcube"
