@@ -602,6 +602,15 @@ func (s *Service) guardLock(ctx context.Context, a agentproto.GuardAction) (agen
 	return a, nil
 }
 
+// guardLockLifted records that a person re-activated an account the guard had
+// locked. The action counts as undone, so the AI does not lock the account
+// again for the same incident.
+func (s *Service) guardLockLifted(ctx context.Context, username, who string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE guard_actions SET status='undone', result=concat_ws('; ', nullif(result,''), 'hoàn tác bởi ' || $2::text)
+		WHERE kind='lock_account' AND status='done' AND target->>'user'=$1`, username, who)
+	return err
+}
+
 func (s *Service) undoGuard(ctx context.Context, a GuardActionRow, who string) error {
 	if a.Kind == agentproto.GuardLockAccount {
 		// Gone, or taken over by a person's own decision: leave it alone.
@@ -1214,6 +1223,28 @@ func guardAllowed(mode string, r *aiguard.Report, kind string, strongEvent bool)
 	return !agentproto.GuardStrong(kind) || mode == agentproto.GuardAuto && strongEvent
 }
 
+// guardEnough reports whether the events are enough for an action nobody
+// confirmed. A file the rules matched is already quarantined and can be a
+// false alarm, so alone it does not take a whole account offline; a login
+// with the right password from a new address is usually the administrator.
+func guardEnough(a agentproto.GuardAction, events []agentproto.GuardEvent) bool {
+	for _, e := range events {
+		switch a.Kind {
+		case agentproto.GuardLockAccount:
+			if e.User == a.User && e.Kind != "webshell" && guardRank[e.Severity] >= guardRank["high"] {
+				return true
+			}
+		case agentproto.GuardBanIP:
+			if e.IP == a.IP && e.Kind != "ssh_login" {
+				return true
+			}
+		default:
+			return true
+		}
+	}
+	return false
+}
+
 // applyReport carries out or proposes what the AI chose. Everything it read
 // before may have changed meanwhile: settings and events are read again.
 func (s *Service) applyReport(ctx context.Context, id int64, r *aiguard.Report) (done, proposed []string) {
@@ -1262,7 +1293,7 @@ func (s *Service) applyReport(ctx context.Context, id int64, r *aiguard.Report) 
 			s.log.Error("guard AI", "err", err)
 			continue
 		}
-		if !guardAllowed(mode, r, t.Kind, strong) {
+		if !guardAllowed(mode, r, t.Kind, strong) || !guardEnough(t, events) {
 			proposed = append(proposed, guardActionText(t))
 			continue
 		}

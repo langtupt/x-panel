@@ -42,6 +42,9 @@ viết. Máy chủ còn kiểm tra lại từng lựa chọn:
 - Độ tin cậy dưới 70% thì chỉ đề xuất. Việc mạnh cần thêm tín hiệu mức cao từ cảm biến.
 - Không bao giờ chặn: IP tin cậy, IP admin đăng nhập panel trong 7 ngày qua, danh sách luôn cho phép của tường lửa, IP của máy chủ,
   gateway, DNS và Cloudflare. Không đụng tới SSH key và dịch vụ có từ trước, dịch vụ của X-Panel.
+- Dù ở chế độ tự động, AI chỉ **đề xuất** và chờ bạn duyệt khi bằng chứng còn yếu: khóa tài khoản mà chỉ có file khớp luật quét
+  (file đó đã được cách ly), hoặc chặn IP chỉ vì đăng nhập SSH đúng mật khẩu từ địa chỉ mới.
+- Bạn bấm **Mở khóa** một tài khoản do AI khóa thì AI không khóa lại vì cùng sự cố đó.
 - Tối đa 30 hành động tự động và 200 lượt chặn IP mỗi giờ. Sau mỗi việc mạnh, nếu nginx, SSH hoặc PostgreSQL ngừng thì hoàn tác ngay.
 - Có giới hạn số lượt gọi AI mỗi ngày. Chi phí tính vào API key của bạn. Model `claude-opus-5-6` yêu cầu tài khoản Anthropic cho phép
   lưu dữ liệu 30 ngày; nếu tổ chức của bạn dùng chế độ không lưu dữ liệu, hãy chọn model khác.
