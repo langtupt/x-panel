@@ -11,6 +11,7 @@ import {
   type SiteResult,
   type Task,
 } from "@/lib/api";
+import { confirmDisableSSL, confirmReplaceSSL } from "@/lib/ssl";
 import { useTask } from "@/lib/useTask";
 import { ErrorBox, Modal } from "@/components/ui";
 import { CloudflareDNSDialog } from "@/components/cloudflare";
@@ -355,6 +356,7 @@ export default function SSLPage() {
                         className="btn-ghost px-2.5 py-1 text-xs"
                         disabled={s.ssl_status === "pending"}
                         onClick={() =>
+                          confirmReplaceSSL(s, "letsencrypt") &&
                           act(s, () =>
                             api<Task>(
                               `/sites/${s.id}/ssl${s.ssl_wildcard ? "?wildcard=1" : ""}`,
@@ -377,6 +379,7 @@ export default function SSLPage() {
                             "Chứng chỉ cho mọi tên miền con, xác minh qua Cloudflare. Tên miền con chưa có website riêng sẽ mở website này.",
                           )}
                           onClick={() =>
+                            confirmReplaceSSL(s, "letsencrypt") &&
                             act(s, () =>
                               api<Task>(`/sites/${s.id}/ssl?wildcard=1`, {
                                 method: "POST",
@@ -402,6 +405,7 @@ export default function SSLPage() {
                       <button
                         className="btn-ghost px-2.5 py-1 text-xs"
                         onClick={() =>
+                          confirmReplaceSSL(s, "selfsigned") &&
                           act(s, () =>
                             api<SiteResult>(`/sites/${s.id}/ssl/selfsigned`, {
                               method: "POST",
@@ -415,6 +419,7 @@ export default function SSLPage() {
                         <button
                           className="btn-ghost px-2.5 py-1 text-xs text-red-600"
                           onClick={() =>
+                            confirmDisableSSL(s) &&
                             act(s, () =>
                               api(`/sites/${s.id}/ssl`, { method: "DELETE" }),
                             )

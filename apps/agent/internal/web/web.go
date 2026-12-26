@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"xpanel/apps/agent/internal/accounts"
 	"xpanel/apps/agent/internal/distro"
@@ -51,6 +52,10 @@ func CertFiles(domain string) (cert, key string) {
 
 type Syncer struct {
 	D distro.Distro
+
+	// "nginx -t" tests the files of every account together: one account's
+	// rejected change must not make another account's fail.
+	vhosts sync.Mutex
 }
 
 func (s *Syncer) Sync(ctx context.Context, p agentproto.WebSyncParams) (agentproto.WebSyncResult, error) {
@@ -98,7 +103,8 @@ func (s *Syncer) Sync(ctx context.Context, p agentproto.WebSyncParams) (agentpro
 	if err := s.syncPools(ctx, p, u.HomeDir, installed); err != nil {
 		return res, err
 	}
-	if err := siteapp.Sync(ctx, s.D, p); err != nil {
+	res.Warnings, err = siteapp.Sync(ctx, s.D, p)
+	if err != nil {
 		return res, err
 	}
 	warn, err := s.syncVhosts(ctx, p, u.HomeDir)
@@ -245,6 +251,8 @@ func RemoveSlice(username string) {
 }
 
 func (s *Syncer) syncVhosts(ctx context.Context, p agentproto.WebSyncParams, home string) ([]string, error) {
+	s.vhosts.Lock()
+	defer s.vhosts.Unlock()
 	var warnings []string
 	dir := filepath.Join(s.D.NginxConf, p.Username)
 	for _, d := range []string{dir, LogDir, ACMERoot} {

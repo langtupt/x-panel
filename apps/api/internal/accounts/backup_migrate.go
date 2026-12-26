@@ -16,6 +16,7 @@ import (
 	"xpanel/apps/api/internal/users"
 	"xpanel/pkg/agentproto"
 	"xpanel/pkg/gdrive"
+	"xpanel/pkg/phpconfig"
 )
 
 // Moving an account to another server: create the account with the same
@@ -77,6 +78,8 @@ type backupManifest struct {
 		Env        map[string]string `json:"env"`
 		PHPVersion string            `json:"php_version"`
 		DocRoot    string            `json:"doc_root"`
+		Deploy     string            `json:"deploy_script"`
+		PHPConfig  phpconfig.Site    `json:"php_config"`
 	} `json:"sites"`
 	Databases []struct {
 		Name   string `json:"name"`
@@ -140,10 +143,17 @@ func (s *Service) recreateFromManifest(ctx context.Context, u *users.User, raw j
 			continue // here already, or another account's: never taken over
 		}
 		in := SiteInput{Domain: st.Domain, Aliases: st.Aliases, AppType: st.AppType, Runtime: st.Runtime,
-			Env: st.Env, PHPVersion: st.PHPVersion, DocRoot: st.DocRoot}
-		if _, err := s.CreateSite(ctx, u, in); err != nil {
+			Env: st.Env, PHPVersion: st.PHPVersion, DocRoot: st.DocRoot, DeployScript: &st.Deploy}
+		site, err := s.CreateSite(ctx, u, in)
+		if err != nil {
 			skip("website "+st.Domain, err)
 			continue
+		}
+		st.PHPConfig.Workers = 0 // set by administrators only
+		if c := st.PHPConfig; len(c.Settings) > 0 || c.RequestTimeout > 0 || c.SlowTimeout > 0 {
+			if err := s.SaveSitePHP(ctx, u, site.ID, st.PHPConfig); err != nil {
+				skip("cấu hình PHP của "+st.Domain, err)
+			}
 		}
 		logf("  website %s", st.Domain)
 	}

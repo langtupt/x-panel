@@ -14,6 +14,7 @@ import {
   type Task,
   type User,
 } from "@/lib/api";
+import { confirmDisableSSL, confirmReplaceSSL } from "@/lib/ssl";
 import { useTask } from "@/lib/useTask";
 import { CopyButton, ErrorBox, Modal } from "@/components/ui";
 import { TaskCard } from "@/components/task";
@@ -465,7 +466,7 @@ function SSLCell({
             onClick={onIssue}
           >
             {translate(
-              site.ssl_status === "active"
+              site.ssl_status === "active" && site.ssl_type !== "custom" && site.ssl_type !== "selfsigned"
                 ? translate("Cấp lại")
                 : translate("Cấp Let's Encrypt"),
             )}
@@ -552,9 +553,13 @@ export default function SitesPage() {
   }
 
   async function issueSSL(s: Site) {
+    if (!confirmReplaceSSL(s, "letsencrypt")) return;
     setError("");
     try {
-      const t = await api<Task>(`/sites/${s.id}/ssl`, { method: "POST" });
+      const t = await api<Task>(
+        `/sites/${s.id}/ssl${s.ssl_wildcard ? "?wildcard=1" : ""}`,
+        { method: "POST" },
+      );
       setTasks((cur) => ({ ...cur, [s.id]: t }));
       load();
     } catch (e) {
@@ -563,6 +568,7 @@ export default function SitesPage() {
   }
 
   async function disableSSL(s: Site) {
+    if (!confirmDisableSSL(s)) return;
     try {
       await api(`/sites/${s.id}/ssl`, { method: "DELETE" });
       load();

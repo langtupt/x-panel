@@ -293,8 +293,8 @@ func (s *Service) SetOwnPassword(ctx context.Context, me *users.User, password s
 // setPassword updates the panel password (and SFTP password of hosting
 // accounts) and ends every session of the account.
 func (s *Service) setPassword(ctx context.Context, t *users.User, password string) error {
-	if len(password) < users.MinPasswordLen {
-		return apperr.Invalid("mật khẩu tối thiểu %d ký tự", users.MinPasswordLen)
+	if err := users.ValidatePassword(password); err != nil {
+		return apperr.Invalid("%s", err.Error())
 	}
 	hash, err := auth.HashPassword(password)
 	if err != nil {
@@ -321,6 +321,12 @@ func (s *Service) Delete(ctx context.Context, actor *users.User, id int64) (*use
 	}
 	defer tx.Rollback(ctx)
 	ur := s.users.WithTx(tx)
+	if _, err := s.managed(ctx, ur, actor, id); err != nil {
+		return nil, err
+	}
+	if err := ur.LockForUpdate(ctx, id); err != nil {
+		return nil, err
+	}
 	t, err := s.managed(ctx, ur, actor, id)
 	if err != nil {
 		return nil, err

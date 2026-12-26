@@ -108,5 +108,5 @@ func removePackages(ctx context.Context, packages []string) (string, error) {
 			return plan, fmt.Errorf("không thể gỡ vì ảnh hưởng gói %s", fields[1])
 		}
 	}
-	return run.With(ctx, run.Opts{Timeout: 15 * time.Minute, Env: []string{"DEBIAN_FRONTEND=noninteractive"}}, "apt-get", append([]string{"-y", "remove", "--"}, packages...)...)
+	return run.With(ctx, run.Opts{Timeout: 15 * time.Minute, Env: []string{"DEBIAN_FRONTEND=noninteractive"}}, "apt-get", append([]string{"-o", "DPkg::Lock::Timeout=600", "-y", "remove", "--"}, packages...)...)
 }

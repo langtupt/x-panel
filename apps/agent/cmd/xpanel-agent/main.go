@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"xpanel/apps/agent/internal/accounts"
@@ -254,6 +255,9 @@ func main() {
 			return nil, err
 		}
 		web.RemoveSlice(p.Username)
+		for _, dir := range []string{cron.StateRoot, siteapp.ConfigRoot} { // units are gone by now
+			_ = os.RemoveAll(filepath.Join(dir, p.Username))
+		}
 		_ = malware.RemoveAccount(p.Username)
 		return nil, nil
 	}))

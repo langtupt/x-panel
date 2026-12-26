@@ -91,13 +91,33 @@ export class ApiError extends Error {
 
 let refreshing: Promise<boolean> | null = null;
 
+const signedIn = () =>
+  fetch("/api/me", { headers: { "X-XPanel": "1" } }).then((r) => r.ok);
+
+// Browser tabs share the session cookies: they take turns renewing them.
+async function acrossTabs(fn: () => Promise<boolean>): Promise<boolean> {
+  if (typeof navigator === "undefined" || !navigator.locks) return fn();
+  return await navigator.locks.request("xpanel-refresh", fn);
+}
+
+/** Renews an expired session before a transfer that cannot retry by itself. */
+export const ensureSession = () => request<unknown>("/me");
+
 // One refresh at a time even when several requests hit 401 together.
 function refreshSession(): Promise<boolean> {
-  refreshing ??= fetch("/api/auth/refresh", {
-    method: "POST",
-    headers: { "X-XPanel": "1" },
+  refreshing ??= acrossTabs(async () => {
+    if (await signedIn()) return true; // another tab was here first
+    const r = await fetch("/api/auth/refresh", {
+      method: "POST",
+      headers: { "X-XPanel": "1" },
+    });
+    // 409: another tab is just receiving the new cookies.
+    for (let i = 0; r.status === 409 && i < 5; i++) {
+      await new Promise((done) => setTimeout(done, 400));
+      if (await signedIn()) return true;
+    }
+    return r.ok;
   })
-    .then((r) => r.ok)
     .catch(() => false)
     .finally(() => {
       refreshing = null;

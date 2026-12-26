@@ -279,7 +279,13 @@ func (s *Service) CreateSite(ctx context.Context, actor *users.User, in SiteInpu
 			return nil, err
 		}
 	}
-	return res, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	if res.Task != nil {
+		s.tasks.Notify()
+	}
+	return res, nil
 }
 
 func (s *Service) UpdateSite(ctx context.Context, actor *users.User, id int64, in SiteInput) (*SiteResult, error) {
@@ -349,11 +355,22 @@ func (s *Service) UpdateSite(ctx context.Context, actor *users.User, id int64, i
 	res := &SiteResult{Site: cur, Warnings: warnings}
 	// The certificate must cover the new names: re-issue it.
 	if aliasesChanged && cur.SSLStatus == sites.SSLActive {
-		if res.Task, err = s.tasks.Enqueue(ctx, tx, &actor.ID, TaskSSLIssue, cur.Domain, sslPayload{SiteID: id, Wildcard: cur.SSLWildcard}); err != nil {
+		if cur.SSLType == "custom" || cur.SSLType == "selfsigned" {
+			// Never swap a certificate the customer chose for another one.
+			if len(added) > 0 {
+				res.Warnings = append(res.Warnings, "Website dùng chứng chỉ tải lên hoặc tự ký, được giữ nguyên: nếu chứng chỉ chưa có tên miền phụ mới, hãy tải lên hoặc tạo lại ở trang Chứng chỉ SSL.")
+			}
+		} else if res.Task, err = s.tasks.Enqueue(ctx, tx, &actor.ID, TaskSSLIssue, cur.Domain, sslPayload{SiteID: id, Wildcard: cur.SSLWildcard}); err != nil {
 			return nil, err
 		}
 	}
-	return res, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	if res.Task != nil {
+		s.tasks.Notify()
+	}
+	return res, nil
 }
 
 func (s *Service) DeleteSite(ctx context.Context, actor *users.User, id int64) (*sites.Site, error) {
@@ -432,6 +449,9 @@ func (s *Service) DisableSSL(ctx context.Context, actor *users.User, id int64) (
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if err := s.users.WithTx(tx).LockForUpdate(ctx, owner.ID); err != nil {
+		return nil, err
+	}
 	if err := s.sites.WithTx(tx).SetSSL(ctx, id, sites.SSLNone, nil); err != nil {
 		return nil, err
 	}

@@ -16,7 +16,22 @@ var reserved = map[string]bool{
 	"nobody": true, "apache": true, "ftp": true, "mail": true, "sshd": true, "systemd": true,
 }
 
-const MinPasswordLen = 10
+const (
+	MinPasswordLen = 10
+	// bcrypt refuses longer input instead of ignoring the rest.
+	MaxPasswordBytes = 72
+)
+
+// ValidatePassword checks the length of a new panel password.
+func ValidatePassword(password string) error {
+	if len(password) < MinPasswordLen {
+		return errors.New("mật khẩu tối thiểu 10 ký tự")
+	}
+	if len(password) > MaxPasswordBytes {
+		return errors.New("mật khẩu tối đa 72 ký tự (chữ có dấu tính 2-3 ký tự)")
+	}
+	return nil
+}
 
 // ValidateEmail accepts "" or a bare address (no display name).
 func ValidateEmail(email string) error {
@@ -37,15 +52,10 @@ func ValidateNew(username, password, email string) error {
 	if reserved[username] {
 		return errors.New("username đã được hệ thống dùng")
 	}
-	if len(password) < MinPasswordLen {
-		return errors.New("mật khẩu tối thiểu 10 ký tự")
+	if err := ValidatePassword(password); err != nil {
+		return err
 	}
-	if email != "" {
-		if _, err := mail.ParseAddress(email); err != nil {
-			return errors.New("email không hợp lệ")
-		}
-	}
-	return nil
+	return ValidateEmail(email)
 }
 
 // CanCreate reports whether actor may create an account with the given role.

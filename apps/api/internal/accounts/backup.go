@@ -251,17 +251,18 @@ func (s *Service) runBackupCreate(ctx context.Context, t *tasks.Task, logf func(
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, u.ID, u.Username, res.FileID, name, res.Size, job.Kind, cj, t.UserID, dest.Kind); err != nil {
 		return err
 	}
-	return s.pruneBackups(ctx, u, logf)
+	return s.pruneBackups(ctx, u, dest.Kind, logf)
 }
 
-// pruneBackups keeps the newest N backups of an account.
-func (s *Service) pruneBackups(ctx context.Context, u *users.User, logf func(string, ...any)) error {
+// pruneBackups keeps the newest N backups of an account in one destination.
+// Those elsewhere stay: they may be the last ones left of a period.
+func (s *Service) pruneBackups(ctx context.Context, u *users.User, kind string, logf func(string, ...any)) error {
 	cfg, err := s.backupConfig(ctx, u.ID)
 	if err != nil {
 		return err
 	}
 	keep := cfg.Keep
-	old, err := scanBackups(s.pool.Query(ctx, backupCols+` WHERE b.user_id=$1 ORDER BY b.created_at DESC OFFSET $2`, u.ID, keep))
+	old, err := scanBackups(s.pool.Query(ctx, backupCols+` WHERE b.user_id=$1 AND b.destination=$2 ORDER BY b.created_at DESC OFFSET $3`, u.ID, kind, keep))
 	if err != nil || len(old) == 0 {
 		return err
 	}

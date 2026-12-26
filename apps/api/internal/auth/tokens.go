@@ -21,12 +21,17 @@ const (
 type Claims struct {
 	Role users.Role `json:"role"`
 	Imp  int64      `json:"imp,omitempty"` // id of the admin/reseller acting as this user
+	// session_epoch of the user and of the impersonator at issue time; a
+	// token from before a RevokeAll no longer matches.
+	Epoch    int `json:"ep,omitempty"`
+	ImpEpoch int `json:"iep,omitempty"`
 	jwt.RegisteredClaims
 }
 
-func signAccess(secret []byte, u *users.User, impID *int64, now time.Time) (string, error) {
+func signAccess(secret []byte, u, imp *users.User, now time.Time) (string, error) {
 	c := Claims{
-		Role: u.Role,
+		Role:  u.Role,
+		Epoch: u.SessionEpoch,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   strconv.FormatInt(u.ID, 10),
 			Issuer:    "xpanel",
@@ -34,26 +39,26 @@ func signAccess(secret []byte, u *users.User, impID *int64, now time.Time) (stri
 			ExpiresAt: jwt.NewNumericDate(now.Add(AccessTTL)),
 		},
 	}
-	if impID != nil {
-		c.Imp = *impID
+	if imp != nil {
+		c.Imp, c.ImpEpoch = imp.ID, imp.SessionEpoch
 	}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(secret)
 }
 
-// ParseAccess validates an access token and returns the user id it was issued
-// to and, for impersonated sessions, the impersonator id (0 otherwise).
-func ParseAccess(secret []byte, token string) (userID, impID int64, err error) {
+// parseAccess validates an access token and returns the user id it was
+// issued to with its claims.
+func parseAccess(secret []byte, token string) (int64, *Claims, error) {
 	var c Claims
-	_, err = jwt.ParseWithClaims(token, &c, func(*jwt.Token) (any, error) { return secret, nil },
+	_, err := jwt.ParseWithClaims(token, &c, func(*jwt.Token) (any, error) { return secret, nil },
 		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer("xpanel"))
 	if err != nil {
-		return 0, 0, err
+		return 0, nil, err
 	}
 	id, err := strconv.ParseInt(c.Subject, 10, 64)
 	if err != nil {
-		return 0, 0, errors.New("bad subject")
+		return 0, nil, errors.New("bad subject")
 	}
-	return id, c.Imp, nil
+	return id, &c, nil
 }
 
 // newRefresh returns an opaque token for the cookie and its SHA-256 for the DB.

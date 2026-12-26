@@ -159,7 +159,9 @@ export default function TasksPage() {
           if (l.some(isOpen)) timer = setTimeout(load, 3000);
         })
         .catch((e) => {
-          if (!stopped) setError(errMsg(e));
+          if (stopped) return;
+          setError(errMsg(e));
+          timer = setTimeout(load, 5000);
         });
     load();
     return () => {

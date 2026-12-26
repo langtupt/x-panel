@@ -124,7 +124,13 @@ func addAptRepo(d distro.Distro, step stepFn, apt run.Opts) error {
 	if err := step(apt, "apt-get", "install", "-y", "-q", "curl", "ca-certificates"); err != nil {
 		return err
 	}
-	const keyDeb = "/tmp/debsuryorg-archive-keyring.deb"
+	// A private directory: other users of the server can write to /tmp.
+	dir, err := os.MkdirTemp("", "xpanel-php-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	keyDeb := filepath.Join(dir, "debsuryorg-archive-keyring.deb")
 	if err := step(run.Opts{}, "curl", "-fsSLo", keyDeb, "https://packages.sury.org/debsuryorg-archive-keyring.deb"); err != nil {
 		return err
 	}

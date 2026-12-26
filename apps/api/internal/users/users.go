@@ -50,6 +50,8 @@ type User struct {
 	// Why a suspended account is suspended: SuspendExpired or SuspendManual.
 	SuspendReason string `json:"suspend_reason"`
 	ExpiryNotice  string `json:"-"`
+	// Access tokens carry the value they were issued with (see auth.RevokeAll).
+	SessionEpoch int `json:"-"`
 
 	// Filled from the agent's quota report, not stored.
 	DiskUsedMB *int `json:"disk_used_mb"`
@@ -75,7 +77,7 @@ func (r *Repo) WithTx(tx pgx.Tx) *Repo { return &Repo{q: tx} }
 
 const selectCols = `SELECT u.id, u.username, u.email, u.password_hash, u.role, u.parent_id, par.username,
 	u.package_id, p.name, p.disk_mb, u.linux_uid, u.totp_secret, u.status, u.created_at,
-	u.expires_at, u.suspend_reason, u.expiry_notice
+	u.expires_at, u.suspend_reason, u.expiry_notice, u.session_epoch
 	FROM users u
 	LEFT JOIN users par ON par.id = u.parent_id
 	LEFT JOIN packages p ON p.id = u.package_id`
@@ -84,7 +86,7 @@ func scan(row pgx.Row) (*User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.Username, &u.Email, &u.PasswordHash, &u.Role, &u.ParentID, &u.ParentName,
 		&u.PackageID, &u.PackageName, &u.DiskLimitMB, &u.LinuxUID, &u.TOTPSecret, &u.Status, &u.CreatedAt,
-		&u.ExpiresAt, &u.SuspendReason, &u.ExpiryNotice)
+		&u.ExpiresAt, &u.SuspendReason, &u.ExpiryNotice, &u.SessionEpoch)
 	u.TOTPEnabled = u.TOTPSecret != nil
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound

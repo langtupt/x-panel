@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/bcrypt"
 
 	"xpanel/apps/api/internal/apperr"
@@ -77,7 +78,25 @@ func (s *Service) MailStatus(ctx context.Context) (*MailStatus, error) {
 
 // syncMail pushes the complete mail configuration to the agent; q decides
 // which (possibly uncommitted) state is sent.
-func (s *Service) syncMail(ctx context.Context, q db.Querier) (*agentproto.MailSyncResult, error) {
+func (s *Service) syncMail(ctx context.Context, q db.Querier) (res *agentproto.MailSyncResult, err error) {
+	if q == db.Querier(s.pool) {
+		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			res, err = s.syncMailTx(ctx, tx)
+			return err
+		})
+		return res, err
+	}
+	return s.syncMailTx(ctx, q)
+}
+
+// The configuration covers every account, so two accounts must not send it at
+// the same time: the later file would lack the other's uncommitted change.
+const mailSyncLock = 0x78706d61696c // "xpmail"
+
+func (s *Service) syncMailTx(ctx context.Context, q db.Querier) (*agentproto.MailSyncResult, error) {
+	if _, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(mailSyncLock)); err != nil {
+		return nil, err
+	}
 	r := mailrepo.NewRepo(q)
 	domains, err := r.AllDomains(ctx)
 	if err != nil {
@@ -259,6 +278,9 @@ func (s *Service) DeleteMailDomain(ctx context.Context, actor *users.User, id in
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if err := s.users.WithTx(tx).LockForUpdate(ctx, owner.ID); err != nil {
+		return nil, err
+	}
 	if err := mailrepo.NewRepo(tx).DeleteDomain(ctx, id); err != nil {
 		return nil, err
 	}
@@ -372,27 +394,37 @@ func (s *Service) UpdateMailbox(ctx context.Context, actor *users.User, id int64
 	if err != nil {
 		return nil, err
 	}
+	var hash string
 	if in.Password != nil {
-		if m.PasswordHash, err = hashMailPassword(*in.Password); err != nil {
+		if hash, err = hashMailPassword(*in.Password); err != nil {
 			return nil, err
 		}
 	}
-	oldQuota := m.QuotaMB
-	if in.QuotaMB != nil {
-		if *in.QuotaMB < 0 || *in.QuotaMB > 1<<20 {
-			return nil, apperr.Invalid("dung lượng hộp thư không hợp lệ")
-		}
-		m.QuotaMB = *in.QuotaMB
+	if in.QuotaMB != nil && (*in.QuotaMB < 0 || *in.QuotaMB > 1<<20) {
+		return nil, apperr.Invalid("dung lượng hộp thư không hợp lệ")
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if err := s.users.WithTx(tx).LockForUpdate(ctx, owner.ID); err != nil {
+		return nil, err
+	}
+	// Read again under the lock: another change may have just finished.
+	if m, err = mailrepo.NewRepo(tx).Mailbox(ctx, id); errors.Is(err, mailrepo.ErrNotFound) {
+		return nil, apperr.NotFound("không tìm thấy hộp thư")
+	} else if err != nil {
+		return nil, err
+	}
+	oldQuota := m.QuotaMB
+	if in.Password != nil {
+		m.PasswordHash = hash
+	}
+	if in.QuotaMB != nil {
+		m.QuotaMB = *in.QuotaMB
+	}
 	if in.QuotaMB != nil && m.QuotaMB != oldQuota {
-		if err := s.users.WithTx(tx).LockForUpdate(ctx, owner.ID); err != nil {
-			return nil, err
-		}
 		if err := s.checkMailQuota(ctx, tx, owner, oldQuota, m.QuotaMB); err != nil {
 			return nil, err
 		}
@@ -425,6 +457,9 @@ func (s *Service) DeleteMailbox(ctx context.Context, actor *users.User, id int64
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if err := s.users.WithTx(tx).LockForUpdate(ctx, owner.ID); err != nil {
+		return nil, err
+	}
 	if err := mailrepo.NewRepo(tx).DeleteMailbox(ctx, id); err != nil {
 		return nil, err
 	}
@@ -494,7 +529,8 @@ func (s *Service) DeleteAlias(ctx context.Context, actor *users.User, id int64) 
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := s.accessibleMailDomain(ctx, actor, a.DomainID); err != nil {
+	_, owner, err := s.accessibleMailDomain(ctx, actor, a.DomainID)
+	if err != nil {
 		return nil, apperr.NotFound("không tìm thấy chuyển tiếp")
 	}
 	tx, err := s.pool.Begin(ctx)
@@ -502,6 +538,9 @@ func (s *Service) DeleteAlias(ctx context.Context, actor *users.User, id int64) 
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if err := s.users.WithTx(tx).LockForUpdate(ctx, owner.ID); err != nil {
+		return nil, err
+	}
 	if err := mailrepo.NewRepo(tx).DeleteAlias(ctx, id); err != nil {
 		return nil, err
 	}
@@ -565,7 +604,8 @@ func (s *Service) UpdateAlias(ctx context.Context, actor *users.User, id int64, 
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := s.accessibleMailDomain(ctx, actor, a.DomainID); err != nil {
+	_, owner, err := s.accessibleMailDomain(ctx, actor, a.DomainID)
+	if err != nil {
 		return nil, apperr.NotFound("không tìm thấy chuyển tiếp")
 	}
 	dests, err := aliasDestinations(destinations, a.Address)
@@ -577,6 +617,9 @@ func (s *Service) UpdateAlias(ctx context.Context, actor *users.User, id int64, 
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if err := s.users.WithTx(tx).LockForUpdate(ctx, owner.ID); err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE mail_aliases SET destinations=$2 WHERE id=$1`, id, dests); err != nil {
 		return nil, err
 	}

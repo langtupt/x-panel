@@ -125,7 +125,7 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.auditBackup(r, "backup.restore", id, map[string]any{"files": in.Files, "databases": in.Databases, "mail": in.Mail})
+	s.auditBackup(r, "backup.restore", id, map[string]any{"files": in.Files, "databases": in.Databases, "mail": in.Mail, "recreate": in.Recreate})
 	writeJSON(w, http.StatusAccepted, t)
 }
 
@@ -152,5 +152,6 @@ func (s *Server) handleImportBackups(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	s.audit.Record(r.Context(), audit.Entry{ActorID: &currentUser(r).ID, Action: "backup.import", IP: clientIP(r), Meta: map[string]any{"added": n}})
 	writeJSON(w, http.StatusOK, map[string]int{"added": n})
 }

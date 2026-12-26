@@ -121,14 +121,7 @@ func (i *Issuer) Issue(p agentproto.SSLIssueParams) (agentproto.SSLIssueResult, 
 	if err != nil {
 		return res, err
 	}
-	certFile, keyFile := web.CertFiles(p.Domain)
-	if err := os.MkdirAll(filepath.Dir(certFile), 0o700); err != nil {
-		return res, err
-	}
-	if err := os.WriteFile(keyFile, cert.PrivateKey, 0o600); err != nil {
-		return res, err
-	}
-	if err := os.WriteFile(certFile, cert.Certificate, 0o644); err != nil {
+	if err := web.WriteCertificate(p.Domain, cert.Certificate, cert.PrivateKey); err != nil {
 		return res, err
 	}
 	res.ExpiresAt, err = notAfter(cert.Certificate)

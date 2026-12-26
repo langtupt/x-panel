@@ -25,14 +25,20 @@ func InstallCertificate(domain, certPEM, keyPEM string) error {
 	if b, _ := pem.Decode([]byte(keyPEM)); b == nil {
 		return errors.New("invalid private key PEM")
 	}
+	return WriteCertificate(domain, []byte(certPEM), []byte(keyPEM))
+}
+
+// WriteCertificate replaces a site's certificate and key without ever
+// leaving a half-written file for nginx to load.
+func WriteCertificate(domain string, certPEM, keyPEM []byte) error {
 	cert, key := CertFiles(domain)
 	if err := os.MkdirAll(filepath.Dir(cert), 0o700); err != nil {
 		return err
 	}
-	if err := os.WriteFile(key+".new", []byte(keyPEM), 0o600); err != nil {
+	if err := os.WriteFile(key+".new", keyPEM, 0o600); err != nil {
 		return err
 	}
-	if err := os.WriteFile(cert+".new", []byte(certPEM), 0o644); err != nil {
+	if err := os.WriteFile(cert+".new", certPEM, 0o644); err != nil {
 		return err
 	}
 	if err := os.Rename(key+".new", key); err != nil {

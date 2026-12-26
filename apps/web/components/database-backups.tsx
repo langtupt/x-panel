@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import {
   api,
+  ensureSession,
   errMsg,
   fmtBytes,
   isOpen,
@@ -83,6 +84,12 @@ export function DatabaseBackups({
   }
 
   async function remove(f: DumpFile) {
+    if (
+      !window.confirm(
+        translate("Xóa bản sao lưu {0}? Không thể hoàn tác.", [f.name]),
+      )
+    )
+      return;
     setError("");
     try {
       await api(`/databases/${db.id}/backups/${encodeURIComponent(f.name)}`, {
@@ -94,7 +101,16 @@ export function DatabaseBackups({
     }
   }
 
-  function upload(file: File) {
+  async function download(f: DumpFile) {
+    try {
+      await ensureSession();
+      window.location.href = `/api/files/download?user_id=${db.user_id}&path=${encodeURIComponent(f.path)}`;
+    } catch (e) {
+      setError(errMsg(e));
+    }
+  }
+
+  async function upload(file: File) {
     const gz = file.name.toLowerCase().endsWith(".gz");
     if (!gz && !file.name.toLowerCase().endsWith(".sql")) {
       setError(translate("Chỉ nhận file .sql hoặc .sql.gz"));
@@ -109,6 +125,13 @@ export function DatabaseBackups({
     const dir = list?.dir ?? "/backups/databases";
     setError("");
     setUploading(0);
+    try {
+      await ensureSession();
+    } catch (e) {
+      setUploading(null);
+      setError(errMsg(e));
+      return;
+    }
     const xhr = new XMLHttpRequest();
     xhr.open(
       "POST",
@@ -247,14 +270,15 @@ export function DatabaseBackups({
                     </p>
                   </div>
                   <div className="flex gap-1">
-                    <a
+                    <button
+                      type="button"
                       className="btn-ghost inline-flex items-center gap-1 px-2 py-1 text-xs"
-                      href={`/api/files/download?user_id=${db.user_id}&path=${encodeURIComponent(f.path)}`}
+                      onClick={() => download(f)}
                       title={translate("Tải về")}
                     >
                       <Download className="size-3.5" />
                       {translate("Tải về")}
-                    </a>
+                    </button>
                     <button
                       type="button"
                       className="btn-ghost inline-flex items-center gap-1 px-2 py-1 text-xs"
