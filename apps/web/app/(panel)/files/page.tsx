@@ -13,6 +13,7 @@ import {
 import dynamic from "next/dynamic";
 import {
   api,
+  ensureSession,
   errMsg,
   fmtBytes,
   joinPath,
@@ -296,6 +297,7 @@ export default function FilesPage() {
   // Uploads finish later: reload the folder shown then, not the one they started in.
   const cwdRef = useRef(cwd);
   cwdRef.current = cwd;
+  const loadSeq = useRef(0);
   const [entries, setEntries] = useState<FSEntry[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -323,24 +325,33 @@ export default function FilesPage() {
   const load = useCallback(
     (path: string) => {
       if (!ready) return;
+      const seq = ++loadSeq.current;
       setError("");
       api<{ entries: FSEntry[] }>(`/files?${q}path=${encodeURIComponent(path)}`)
         .then((r) => {
+          if (seq !== loadSeq.current) return; // a newer folder was opened
           setEntries(r.entries ?? []);
-          if (path !== cwd) setUploaded([]);
+          if (path !== cwdRef.current) setUploaded([]);
           setCwd(path);
           setSelected(new Set());
         })
         .catch((e) => {
-          setError(errMsg(e));
-          if (path !== "/") setEntries([]);
+          if (seq !== loadSeq.current) return;
+          setError(errMsg(e)); // the folder shown stays
+          setEntries((cur) => cur ?? []);
         });
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [q, ready],
   );
 
-  useEffect(() => load("/www"), [load]);
+  // Another account: never keep showing the previous one's files.
+  useEffect(() => {
+    setEntries(null);
+    setUploaded([]);
+    setSelected(new Set());
+    setCwd("/www");
+    load("/www");
+  }, [load]);
 
   const op: OpFn = (request) =>
     api<{ content?: string; entries?: FSEntry[]; skipped?: number }>("/files/op", {
@@ -391,8 +402,15 @@ export default function FilesPage() {
     if (e.type === "file") download(e.name); // images, archives… are downloaded
   }
 
-  function upload(files: FileList | File[]) {
-    for (const f of Array.from(files)) {
+  async function upload(files: FileList | File[]) {
+    const list = Array.from(files); // the input empties its own list
+    try {
+      await ensureSession();
+    } catch (e) {
+      setError(errMsg(e));
+      return;
+    }
+    for (const f of list) {
       const target = joinPath(cwd, f.name);
       const operationID = Date.now() + Math.random();
       const notify = (status: string, progress?: number, error?: string) =>
@@ -498,7 +516,11 @@ export default function FilesPage() {
   const crumbs = cwd.split("/").filter(Boolean);
   const sel = Array.from(selected);
   const download = (name: string) =>
-    (window.location.href = `/api/files/download?${q}path=${encodeURIComponent(joinPath(cwd, name))}`);
+    ensureSession()
+      .then(() => {
+        window.location.href = `/api/files/download?${q}path=${encodeURIComponent(joinPath(cwd, name))}`;
+      })
+      .catch((e) => setError(errMsg(e)));
 
   // A click opens (folder: enter it, file: edit, archive: extract); only the
   // checkboxes select. Right-click acts on the selection when the row is
@@ -975,7 +997,7 @@ function FileDialog({
         msg = await run(() => op({ op: "mkdir", path: p(value) }));
         break;
       case "newfile":
-        msg = await run(() => op({ op: "write", path: p(value), content: "" }));
+        msg = await run(() => op({ op: "create", path: p(value) }));
         break;
       case "rename":
         msg = await run(() =>

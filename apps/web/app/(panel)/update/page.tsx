@@ -144,6 +144,8 @@ export default function UpdatePage() {
     setError("");
     try {
       await api("/system/update", { method: "POST" });
+      // The log on screen belongs to the previous update.
+      setSt((s) => s && { ...s, running: true, log: "" });
       setUpdating(true);
       load();
     } catch (e) {

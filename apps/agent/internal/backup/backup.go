@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"xpanel/apps/agent/internal/apps"
+	"xpanel/apps/agent/internal/fsutil"
 	"xpanel/apps/agent/internal/run"
 	"xpanel/pkg/agentproto"
 	"xpanel/pkg/validate"
@@ -232,6 +233,13 @@ func addHome(ctx context.Context, tw *tar.Writer, u *user.User, log *logger) err
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	waited := false
+	defer func() {
+		if !waited {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	}()
 	tr := tar.NewReader(out)
 	count := 0
 	for {
@@ -240,8 +248,6 @@ func addHome(ctx context.Context, tw *tar.Writer, u *user.User, log *logger) err
 			break
 		}
 		if err != nil {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
 			return err
 		}
 		rel := strings.TrimPrefix(h.Name, "./")
@@ -257,6 +263,7 @@ func addHome(ctx context.Context, tw *tar.Writer, u *user.User, log *logger) err
 		}
 		count++
 	}
+	waited = true
 	err = cmd.Wait()
 	// GNU tar exits 1 when files changed while being read and 2 when some
 	// could not be read: the archive is still usable, so only warn.
@@ -440,7 +447,7 @@ func Restore(ctx context.Context, p agentproto.BackupRestoreParams) (agentproto.
 			}
 			if home == nil {
 				log.printf("Khôi phục file vào %s", u.HomeDir)
-				if home, err = newHomeWriter(ctx, u); err != nil {
+				if home, err = newHomeWriter(ctx, u, log); err != nil {
 					return res(err)
 				}
 			}
@@ -516,10 +523,17 @@ type homeWriter struct {
 	stdin  io.WriteCloser
 	tw     *tar.Writer
 	stderr bytes.Buffer
+
+	home     string
+	uid, gid int
+	log      *logger
+	top      map[string]bool // top-level names already looked at: usable or skipped
 }
 
-func newHomeWriter(ctx context.Context, u *user.User) (*homeWriter, error) {
-	hw := &homeWriter{}
+func newHomeWriter(ctx context.Context, u *user.User, log *logger) (*homeWriter, error) {
+	hw := &homeWriter{home: u.HomeDir, log: log, top: map[string]bool{}}
+	hw.uid, _ = strconv.Atoi(u.Uid)
+	hw.gid, _ = strconv.Atoi(u.Gid)
 	hw.cmd = exec.CommandContext(ctx, "runuser", "-u", u.Username, "--", "tar", "--extract", "--file=-",
 		"--no-same-owner", "--preserve-permissions", "--overwrite", "-C", u.HomeDir)
 	hw.cmd.Stderr = &hw.stderr
@@ -544,6 +558,19 @@ func (hw *homeWriter) add(h *tar.Header, r io.Reader) error {
 	default:
 		return nil // no devices, fifos or hard links
 	}
+	first, _, nested := strings.Cut(rel, "/")
+	if ok, seen := hw.top[first]; !seen {
+		err := prepareTop(hw.home, first, nested || h.Typeflag == tar.TypeDir, h.Typeflag == tar.TypeSymlink, hw.uid, hw.gid)
+		if err != nil {
+			hw.log.printf("  bỏ qua %s: %v", first, err)
+		}
+		hw.top[first] = err == nil
+		if err != nil {
+			return nil
+		}
+	} else if !ok {
+		return nil
+	}
 	h.Name = "./" + rel
 	if h.Typeflag == tar.TypeDir {
 		h.Name += "/"
@@ -554,6 +581,38 @@ func (hw *homeWriter) add(h *tar.Header, r io.Reader) error {
 	}
 	_, err := io.Copy(hw.tw, r)
 	return err
+}
+
+// prepareTop makes a top-level entry of a home that lacks it (restoring on a
+// new server). The home itself belongs to root, so tar, which runs as the
+// account, can fill entries there but not create them.
+func prepareTop(home, name string, dir, link bool, uid, gid int) error {
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if _, err := root.Lstat(name); err == nil {
+		if link {
+			return errors.New("đã có sẵn")
+		}
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if dir {
+		_, err := fsutil.SafeMkdirAll(home, name, uid, gid, 0o750)
+		return err
+	}
+	if link {
+		return errors.New("không tạo liên kết trong thư mục gốc của tài khoản")
+	}
+	f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Chown(uid, gid)
 }
 
 func (hw *homeWriter) finish() error {

@@ -47,3 +47,27 @@ func TestReadLogIncremental(t *testing.T) {
 		t.Fatalf("after truncate got %d, want 100", b)
 	}
 }
+
+func TestReadLogCountsTheRestOfARotatedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.access.log")
+	line := `1.1.1.1 - - [x] "GET / HTTP/1.1" 200 100 "-" "-"` + "\n"
+	os.WriteFile(path, []byte(line), 0o644)
+	if info, _ := os.Stat(path); inodeOf(info) == 0 {
+		t.Skip("no inodes on this system")
+	}
+	off := map[string]logOffset{}
+	readLog(path, off)
+	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString(line + line)
+	f.Close()
+	if err := os.Rename(path, path+".1"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(path, []byte(line), 0o644)
+	if b, n := readLog(path, off); b != 300 || n != 3 {
+		t.Fatalf("got %d bytes %d reqs, want 300/3", b, n)
+	}
+	if b, _ := readLog(path, off); b != 0 {
+		t.Fatalf("counted again: %d", b)
+	}
+}

@@ -49,13 +49,22 @@ func stopUnit(ctx context.Context, unit string) error {
 	}
 	return nil
 }
+
+const (
+	startWait = 30 * time.Second
+	// A sync covers all websites of the account: it does not wait as long
+	// for each application, least of all for one that was not touched.
+	syncWait = 15 * time.Second
+	idleWait = 3 * time.Second
+)
+
 func Managed(t string) bool { return Dynamic(t) || t == "php" || t == "laravel" }
-func ready(ctx context.Context, user string, site agentproto.WebSite) error {
+func ready(ctx context.Context, user string, site agentproto.WebSite, wait time.Duration) error {
 	network, address := "tcp", fmt.Sprintf("127.0.0.1:%d", site.Port)
 	if site.AppType == "php" || site.AppType == "laravel" {
 		network, address = "unix", Socket(user, site.Domain)
 	}
-	deadline := time.NewTimer(30 * time.Second)
+	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
@@ -178,27 +187,30 @@ func command(s agentproto.WebSite) string {
 	return ""
 }
 
-// Sync starts/stops only root-owned units from this account's state directory.
-func Sync(ctx context.Context, distroForPHP distro.Distro, p agentproto.WebSyncParams) error {
+// Sync starts/stops only root-owned units from this account's state
+// directory. A Node.js/Next.js/Go application that does not start is the
+// customer's own code: it is reported as a warning, so that it never blocks
+// changes to the account's other websites, renewals or suspension.
+func Sync(ctx context.Context, distroForPHP distro.Distro, p agentproto.WebSyncParams) (warnings []string, err error) {
 	u, err := accounts.Managed(p.Username)
 	if err != nil {
-		return err
+		return warnings, err
 	}
 	dir := filepath.Join(ConfigRoot, p.Username)
 	if err := os.MkdirAll(dir, 0755); err != nil {
-		return err
+		return warnings, err
 	}
 	if err := os.Chmod(ConfigRoot, 0755); err != nil {
-		return err
+		return warnings, err
 	}
 	if err := os.Chmod(dir, 0755); err != nil {
-		return err
+		return warnings, err
 	}
 	want := map[string]bool{}
 	poolCount := agentproto.PHPPoolCount(p.Sites)
 	for _, site := range p.Sites {
 		if err := Validate(site); err != nil {
-			return err
+			return warnings, err
 		}
 		if !Managed(site.AppType) {
 			continue
@@ -208,14 +220,20 @@ func Sync(ctx context.Context, distroForPHP distro.Distro, p agentproto.WebSyncP
 		if p.Suspended {
 			if err := run.Cmd(ctx, "systemctl", "disable", "--now", unit); err != nil {
 				if _, e := os.Stat(filepath.Join(dir, unit)); e == nil {
-					return err
+					return warnings, err
 				}
 			}
 			continue
 		}
 		path, err := runtimePath(site)
 		if err != nil {
-			return err
+			warnings = append(warnings, site.Domain+": "+err.Error())
+			if _, e := os.Stat(filepath.Join(dir, unit)); e == nil {
+				if err := stopUnit(ctx, unit); err != nil {
+					return warnings, err
+				}
+			}
+			continue
 		}
 		appRoot := filepath.Join(u.HomeDir, "www", site.Domain)
 		envPath := filepath.Join(dir, unit+".env")
@@ -223,13 +241,13 @@ func Sync(ctx context.Context, distroForPHP distro.Distro, p agentproto.WebSyncP
 		oldEnv, _ := os.ReadFile(envPath)
 		fpmChanged := false // PHP-FPM pool settings (e.g. max_children from the package RAM)
 		if err := os.WriteFile(envPath, []byte(envData), 0600); err != nil {
-			return err
+			return warnings, err
 		}
 		envDirective := "EnvironmentFile=" + envPath + "\n"
 		content := fmt.Sprintf("[Unit]\nDescription=X-Panel app %s\nAfter=network.target\n[Service]\nType=simple\nUser=%s\nGroup=%s\nSlice=xpanel-%s.slice\nWorkingDirectory=%s\n%sExecStart=%s\nRestart=on-failure\nRestartSec=3\nNoNewPrivileges=true\nProtectSystem=strict\nProtectHome=read-only\nReadWritePaths=%s\nPrivateTmp=true\nProtectProc=invisible\nUMask=0027\n[Install]\nWantedBy=multi-user.target\n", site.Domain, p.Username, p.Username, p.Username, appRoot, envDirective, command(site), unitValue(u.HomeDir))
 		if site.AppType == "php" || site.AppType == "laravel" {
 			if !agentproto.ValidPHPVersion(site.PHPVersion) {
-				return fmt.Errorf("invalid PHP version")
+				return warnings, fmt.Errorf("invalid PHP version")
 			}
 			// The socket belongs to the customer's own group: nginx is a member of
 			// every customer group, other customers are not, so no account can
@@ -244,7 +262,7 @@ func Sync(ctx context.Context, distroForPHP distro.Distro, p agentproto.WebSyncP
 			// Root-owned directory prevents customer symlink replacement of trace files.
 			slowPath, err := prepareSlowLog(unit, u.Uid, u.Gid)
 			if err != nil {
-				return err
+				return warnings, err
 			}
 			fpm += "slowlog=" + slowPath + "\n"
 			fpm += fmt.Sprintf("request_slowlog_timeout=%ds\n", site.PHPConfig.SlowTimeout)
@@ -263,14 +281,14 @@ func Sync(ctx context.Context, distroForPHP distro.Distro, p agentproto.WebSyncP
 				fpmChanged = true
 			}
 			if err := os.WriteFile(credential, []byte(fpm), 0644); err != nil {
-				return err
+				return warnings, err
 			}
 			if _, err := run.Output(ctx, "runuser", "-u", p.Username, "--", distroForPHP.PHPFPMBinary(site.PHPVersion), "-t", "--fpm-config", credential); err != nil {
 				_ = os.WriteFile(credential, oldFPM, 0644)
-				return err
+				return warnings, err
 			}
 			if err := os.Chmod(credential, 0644); err != nil {
-				return err
+				return warnings, err
 			}
 			// No SupplementaryGroups: customer code must never run in the shared
 			// www-data group (it would reach every other account's sockets).
@@ -278,30 +296,45 @@ func Sync(ctx context.Context, distroForPHP distro.Distro, p agentproto.WebSyncP
 		}
 		conf := filepath.Join("/etc/systemd/system", unit)
 		old, _ := os.ReadFile(conf)
+		wait := idleWait
 		if string(old) != content || string(oldEnv) != envData || fpmChanged {
+			wait = syncWait
 			if err := os.WriteFile(conf, []byte(content), 0600); err != nil {
-				return err
+				return warnings, err
 			}
 			if err := os.WriteFile(filepath.Join(dir, unit), []byte(site.Domain), 0600); err != nil {
-				return err
+				return warnings, err
 			}
 			if err := run.Cmd(ctx, "systemctl", "daemon-reload"); err != nil {
-				return err
+				return warnings, err
 			}
 			// Build & restart activates a changed deployment explicitly.
 			if err := stopUnit(ctx, unit); err != nil {
-				return err
+				return warnings, err
 			}
 		}
 		if _, err := os.Stat(filepath.Join(dir, unit+".built")); err == nil || !Dynamic(site.AppType) {
 			if err := run.Cmd(ctx, "systemctl", "enable", unit); err != nil {
-				return err
+				return warnings, err
+			}
+			if Dynamic(site.AppType) {
+				err := run.Cmd(ctx, "systemctl", "start", unit)
+				if err == nil {
+					err = ready(ctx, p.Username, site, wait)
+				}
+				if ctx.Err() != nil {
+					return warnings, ctx.Err()
+				}
+				if err != nil {
+					warnings = append(warnings, site.Domain+": "+err.Error())
+				}
+				continue
 			}
 			if err := run.Cmd(ctx, "systemctl", "start", unit); err != nil {
-				return err
+				return warnings, err
 			}
-			if err := ready(ctx, p.Username, site); err != nil {
-				return err
+			if err := ready(ctx, p.Username, site, startWait); err != nil {
+				return warnings, err
 			}
 		}
 	}
@@ -313,37 +346,37 @@ func Sync(ctx context.Context, distroForPHP distro.Distro, p agentproto.WebSyncP
 		}
 	}
 	if err := netguard.WritePorts(dir, ports); err != nil {
-		return err
+		return warnings, err
 	}
 	if err := netguard.Rebuild(ctx, ConfigRoot, distroForPHP.NginxUser()); err != nil {
-		return err
+		return warnings, err
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return err
+		return warnings, err
 	}
 	for _, e := range entries {
 		if want[e.Name()] || !strings.HasSuffix(e.Name(), ".service") {
 			continue
 		}
 		if err := stopUnit(ctx, e.Name()); err != nil {
-			return err
+			return warnings, err
 		}
 		if err := os.Remove(filepath.Join("/etc/systemd/system", e.Name())); err != nil && !os.IsNotExist(err) {
-			return err
+			return warnings, err
 		}
 		_ = os.Remove(filepath.Join(dir, e.Name()+".built"))
 		_ = os.Remove(filepath.Join(dir, e.Name()+".fpm"))
 		_ = os.Remove(filepath.Join(dir, e.Name()+".env"))
 		_ = os.Remove(filepath.Join("/var/log/xpanel/php", e.Name()+".slow.log"))
 		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
-			return err
+			return warnings, err
 		}
 		if err := run.Cmd(ctx, "systemctl", "daemon-reload"); err != nil {
-			return err
+			return warnings, err
 		}
 	}
-	return nil
+	return warnings, nil
 }
 func Detect(ctx context.Context, p agentproto.SiteAppParams) (any, error) {
 	r, err := root(p)
@@ -442,7 +475,7 @@ func Build(ctx context.Context, d distro.Distro, p agentproto.SiteAppParams) (an
 		if err := run.Cmd(ctx, "systemctl", "restart", unit); err != nil {
 			return nil, err
 		}
-		if err := ready(ctx, p.Username, p.Site); err != nil {
+		if err := ready(ctx, p.Username, p.Site, startWait); err != nil {
 			return nil, err
 		}
 	}
@@ -469,7 +502,7 @@ func Restart(ctx context.Context, p agentproto.SiteAppParams) (any, error) {
 	if err := run.Cmd(ctx, "systemctl", "restart", unit); err != nil {
 		return nil, err
 	}
-	if err := ready(ctx, p.Username, p.Site); err != nil {
+	if err := ready(ctx, p.Username, p.Site, startWait); err != nil {
 		return nil, err
 	}
 	return agentproto.TaskLog{Log: "Đã restart " + p.Site.Domain}, nil

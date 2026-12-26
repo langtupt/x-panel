@@ -36,6 +36,8 @@ func dispatch(req agentproto.FSRequest, in io.Reader, out io.Writer) (*agentprot
 		return read(clean(req.Path))
 	case "write":
 		return nil, write(clean(req.Path), req.Content)
+	case "create":
+		return nil, create(clean(req.Path))
 	case "mkdir":
 		return nil, os.Mkdir(clean(req.Path), 0o755)
 	case "rename":
@@ -126,6 +128,18 @@ func read(p string) (*agentproto.FSResult, error) {
 		return nil, errors.New("file nhị phân, không mở được bằng trình soạn thảo")
 	}
 	return &agentproto.FSResult{Content: string(b)}, nil
+}
+
+// create makes an empty file and never touches an existing one.
+func create(p string) error {
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if errors.Is(err, fs.ErrExist) {
+		return errors.New("đã tồn tại file hoặc thư mục cùng tên")
+	}
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 // write replaces the file atomically, keeping its permissions.

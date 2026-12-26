@@ -520,9 +520,13 @@ function RestoreDialog({
   const [pass, setPass] = useState("");
   const [confirmText, setConfirmText] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
     try {
       onTask(
         await api<Task>(`/backups/${b.id}/restore`, {
@@ -538,6 +542,7 @@ function RestoreDialog({
       );
     } catch (err) {
       setError(errMsg(err));
+      setBusy(false);
     }
   }
 
@@ -639,7 +644,7 @@ function RestoreDialog({
           </button>
           <button
             className="btn-primary"
-            disabled={confirmText !== b.username || (!files && !dbs && !mail && !recreate)}
+            disabled={busy || confirmText !== b.username || (!files && !dbs && !mail && !recreate)}
           >
             {translate("Khôi phục")}
           </button>
@@ -704,7 +709,10 @@ export default function BackupsPage() {
     }
   }
 
+  const [starting, setStarting] = useState(false);
   async function backupNow() {
+    if (starting) return;
+    setStarting(true);
     setError("");
     try {
       setTask(
@@ -715,6 +723,8 @@ export default function BackupsPage() {
       );
     } catch (e) {
       setError(errMsg(e));
+    } finally {
+      setStarting(false);
     }
   }
 
@@ -763,7 +773,7 @@ export default function BackupsPage() {
             <button
               className="btn-primary"
               onClick={backupNow}
-              disabled={manager && !ownerId}
+              disabled={starting || (manager && !ownerId)}
             >
               {translate("Sao lưu ngay")}
             </button>

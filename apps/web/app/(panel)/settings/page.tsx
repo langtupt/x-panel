@@ -397,7 +397,7 @@ export default function SettingsPage() {
           {translate("Thông báo hết hạn hosting")}
         </h2>
         <ul className="list-disc space-y-1 pl-5">
-          <li>{translate("Đặt ngày hết hạn ở trang Tài khoản (nút \"Hạn dùng\").")}</li>
+          <li>{translate("Đặt ngày hết hạn ở trang Tài khoản (nút \"Sửa\").")}</li>
           <li>{translate("Khách nhận email nhắc trước 7, 3 và 1 ngày (tới địa chỉ email của tài khoản).")}</li>
           <li>
             {translate(

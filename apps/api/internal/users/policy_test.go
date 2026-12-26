@@ -1,6 +1,9 @@
 package users
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func ptr(v int64) *int64 { return &v }
 
@@ -67,5 +70,20 @@ func TestValidateNew(t *testing.T) {
 	}
 	if ValidateNew("client01", "short", "") == nil {
 		t.Error("short password should be rejected")
+	}
+}
+
+func TestValidatePassword(t *testing.T) {
+	long := strings.Repeat("a", MaxPasswordBytes)
+	for pw, want := range map[string]bool{
+		"123456789": false, "1234567890": true, long: true, long + "a": false,
+		strings.Repeat("ạ", 30): false, // 90 bytes
+	} {
+		if got := ValidatePassword(pw) == nil; got != want {
+			t.Errorf("%q: got %v, want %v", pw, got, want)
+		}
+	}
+	if ValidateNew("client01", "longenough1", "Name <a@b.vn>") == nil {
+		t.Error("email with a display name accepted")
 	}
 }

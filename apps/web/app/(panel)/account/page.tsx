@@ -314,7 +314,7 @@ function TwoFactorCard() {
             <div>
               <label className="label">{translate("Mã 6 số hiện tại")}</label>
               <input className="input font-mono" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
-                value={regen.code} onChange={(e) => setRegen({ ...regen, code: e.target.value.replace(/D/g, "") })} />
+                value={regen.code} onChange={(e) => setRegen({ ...regen, code: e.target.value.replace(/\D/g, "") })} />
             </div>
             <button className="btn-ghost">{translate("Tạo bộ mã mới")}</button>
           </div>

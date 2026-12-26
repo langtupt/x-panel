@@ -245,3 +245,9 @@ func (q *Queue) execute(parent context.Context, t *Task) {
 		q.log.Error("task finish", "task", t.ID, "err", err)
 	}
 }
+
+// Prune deletes tasks that finished over 90 days ago.
+func (q *Queue) Prune(ctx context.Context) error {
+	_, err := q.pool.Exec(ctx, `DELETE FROM tasks WHERE finished_at < now() - interval '90 days'`)
+	return err
+}

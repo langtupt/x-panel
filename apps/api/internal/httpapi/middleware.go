@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -45,14 +46,12 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		} else if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 			token = strings.TrimPrefix(h, "Bearer ")
 		}
-		id, imp, err := auth.ParseAccess(s.auth.Secret(), token)
-		if token == "" || err != nil {
+		u, imp, err := s.auth.Authenticate(r.Context(), token)
+		if errors.Is(err, auth.ErrInvalidSession) {
 			writeErr(w, http.StatusUnauthorized, "chưa đăng nhập")
 			return
-		}
-		u, err := s.users.ByID(r.Context(), id)
-		if err != nil || u.Status != users.StatusActive {
-			writeErr(w, http.StatusUnauthorized, "chưa đăng nhập")
+		} else if err != nil {
+			s.internalError(w, err)
 			return
 		}
 		ctx := context.WithValue(r.Context(), ctxKey{}, u)

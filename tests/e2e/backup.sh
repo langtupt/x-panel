@@ -84,7 +84,8 @@ curl -s $FD/debug/raw/$FID -o /tmp/raw.xpb
 grep -aq "precious-content-42\|row-one" /tmp/raw.xpb && bad "plaintext visible on Drive" || ok "no plaintext on Drive"
 
 echo "### damage, then restore"
-rm -f $W/precious.txt; rm -rf $W/sub
+# The home belongs to root: a restore must bring back a missing www itself.
+rm -rf /home/bkcust/www
 mariadb bkcust_shop -e "DELETE FROM t; INSERT INTO t VALUES (9,'garbage');"
 [ $MAIL = 1 ] && find /var/mail/vhosts/bkmail.example.com -type f -path '*/new/*' -delete
 expect "$(c other POST /backups/$BK/restore '{"files":true,"databases":true,"mail":true}')" 404 "another account cannot restore it"

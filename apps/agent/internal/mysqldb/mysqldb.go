@@ -136,8 +136,16 @@ func Lock(ctx context.Context, p agentproto.DBLockParams) error {
 			fmt.Fprintf(&sql, "ALTER USER IF EXISTS %s %s;\n", account(u, h), action)
 		}
 	}
-	_, err := query(ctx, sql.String())
-	return err
+	if _, err := query(ctx, sql.String()); err != nil || !p.Locked {
+		return err
+	}
+	// ACCOUNT LOCK only refuses new logins: end the open connections too.
+	for _, u := range p.Users {
+		if _, err := query(ctx, fmt.Sprintf("KILL USER '%s';\n", u)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Sizes returns the on-disk size of every database in bytes.

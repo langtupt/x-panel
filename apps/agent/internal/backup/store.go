@@ -294,9 +294,8 @@ func (s *ftpStore) Download(ctx context.Context, id string) (io.ReadCloser, erro
 // peekReader reads the first byte ahead so a failed download shows up before
 // the caller starts decrypting.
 type peekReader struct {
-	r    io.Reader
-	buf  []byte
-	done bool
+	r   io.Reader
+	buf []byte
 }
 
 func (p *peekReader) peek() (int, error) {

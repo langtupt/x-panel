@@ -41,7 +41,7 @@ apt-get install -y -q jq >/dev/null 2>&1'
 
 # Read a stable snapshot even if a developer edits the mounted test sources.
 docker exec "$NAME" cp -a /e2e /root/e2e
-for t in ${TESTS:-web db ftp-files-pma files auth-cron limits applications isolation ssl mail mail-shared backup stats limits2 malware alerts firewall guard security}; do
+for t in ${TESTS:-web db ftp-files-pma files auth-cron limits applications isolation ssl mail mail-shared backup stats limits2 malware alerts firewall guard sessions security}; do
   echo "======== $t"
   if docker exec "$NAME" bash "/root/e2e/$t.sh"; then
     echo "SUITE PASS: $t"

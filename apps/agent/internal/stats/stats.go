@@ -142,7 +142,8 @@ func dirSize(root string) int64 {
 }
 
 // readLog sums the response bytes of log lines written since the last call.
-// A new file (rotation) starts from its beginning; a file seen for the first
+// After a rotation the rest of the old file (path.1) counts too and the new
+// file starts from its beginning; a file seen for the first
 // time starts at its end, so old history is not counted as new traffic.
 func readLog(path string, offsets map[string]logOffset) (bytes, requests int64) {
 	f, err := os.Open(path)
@@ -162,12 +163,25 @@ func readLog(path string, offsets map[string]logOffset) (bytes, requests int64) 
 		start = prev.Offset
 	case known: // rotated or truncated
 		start = 0
+		if old, err := os.Open(path + ".1"); err == nil {
+			if oi, err := old.Stat(); err == nil && prev.Inode != 0 && inodeOf(oi) == prev.Inode {
+				bytes, requests, _ = sumLog(old, prev.Offset)
+			}
+			old.Close()
+		}
 	}
+	b, n, pos := sumLog(f, start)
+	offsets[path] = logOffset{Inode: inode, Offset: pos}
+	return bytes + b, requests + n
+}
+
+// sumLog adds up the complete lines from start and returns where it stopped.
+func sumLog(f *os.File, start int64) (bytes, requests, pos int64) {
 	if _, err := f.Seek(start, io.SeekStart); err != nil {
-		return 0, 0
+		return 0, 0, start
 	}
 	r := bufio.NewReaderSize(io.LimitReader(f, maxReadPerLog), 64<<10)
-	pos := start
+	pos = start
 	for {
 		line, err := r.ReadString('\n')
 		if err != nil {
@@ -180,8 +194,7 @@ func readLog(path string, offsets map[string]logOffset) (bytes, requests int64) 
 			requests++
 		}
 	}
-	offsets[path] = logOffset{Inode: inode, Offset: pos}
-	return bytes, requests
+	return bytes, requests, pos
 }
 
 // responseBytes extracts $body_bytes_sent from a "combined" log line:

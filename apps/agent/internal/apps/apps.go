@@ -163,7 +163,7 @@ func New(d distro.Distro) *Catalog {
 			},
 		},
 	}
-	// Redis/Memcached (cacheApp) are not offered: one shared instance lets any
+	// Redis/Memcached are not offered: one shared instance lets any
 	// account read every other account's keys (sessions, cache), which breaks
 	// account isolation. They come back as per-account instances.
 	return c

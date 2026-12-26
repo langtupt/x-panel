@@ -211,6 +211,11 @@ export default function FirewallPage() {
       .catch((e) => setError(errMsg(e)));
   }, [apply]);
   useEffect(load, [load]);
+  // After an action: keep settings and lists being edited.
+  const refresh = () =>
+    api<State>("/firewall")
+      .then(setSt)
+      .catch((e) => setError(errMsg(e)));
 
   const bans = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -258,7 +263,7 @@ export default function FirewallPage() {
       await api("/firewall/ban", { method: "POST", body: ban });
       setMsg(translate("Đã chặn {0}.", [ban.ip]));
       setBan({ ip: "", minutes: 60, reason: "" });
-      load();
+      refresh();
     } catch (err) {
       setError(errMsg(err));
     } finally {
@@ -278,7 +283,7 @@ export default function FirewallPage() {
       setCheckIP(ip);
       if (blockers(res).length) setTab("check");
       else setMsg(translate("Đã gỡ chặn {0} ở mọi nơi trên máy chủ.", [ip]));
-      load();
+      refresh();
     } catch (err) {
       setError(errMsg(err));
     } finally {
@@ -307,7 +312,7 @@ export default function FirewallPage() {
     setError("");
     try {
       await api("/firewall/unlock", { method: "POST", body: { username } });
-      load();
+      refresh();
     } catch (err) {
       setError(errMsg(err));
     }

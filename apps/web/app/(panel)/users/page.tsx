@@ -61,7 +61,9 @@ const ymd = (d: Date) =>
 const todayYMD = () => ymd(new Date());
 function addMonths(from: string, months: number) {
   const [y, m, d] = from.split("-").map(Number);
-  const t = new Date(y, m - 1 + months, d);
+  // 31 Jan + 1 month is the last day of February, not 3 March.
+  const last = new Date(y, m + months, 0).getDate();
+  const t = new Date(y, m - 1 + months, Math.min(d, last));
   return ymd(t);
 }
 const fmtDate = (s: string) => s.slice(0, 10).split("-").reverse().join("/");
@@ -561,6 +563,16 @@ export default function UsersPage() {
   }
 
   async function toggle(u: User) {
+    if (
+      u.status === "active" &&
+      !confirm(
+        translate(
+          "Khóa tài khoản {0}? Website, email, database và FTP của tài khoản ngừng hoạt động đến khi mở khóa.",
+          [u.username],
+        ),
+      )
+    )
+      return;
     try {
       await api(`/users/${u.id}/status`, {
         method: "PATCH",

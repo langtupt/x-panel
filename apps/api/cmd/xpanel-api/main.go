@@ -104,8 +104,8 @@ func run(cmd string, args []string, log *slog.Logger) error {
 		if *password == "" {
 			*password = os.Getenv("XPANEL_NEW_PASSWORD")
 		}
-		if len(*password) < users.MinPasswordLen {
-			return fmt.Errorf("password must be at least %d characters", users.MinPasswordLen)
+		if err := users.ValidatePassword(*password); err != nil {
+			return err
 		}
 		repo := users.NewRepo(pool)
 		u, err := repo.ByUsername(ctx, *username)

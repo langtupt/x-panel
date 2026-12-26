@@ -74,7 +74,7 @@ type FTPLockParams struct {
 // FSRequest is one file-manager operation, executed as the owner inside a
 // chroot of their home directory. Paths are absolute within that home.
 type FSRequest struct {
-	Op      string   `json:"op"` // list read write mkdir rename move copy delete chmod extract compress upload download
+	Op      string   `json:"op"` // list read write create mkdir rename move copy delete chmod extract compress upload download
 	Path    string   `json:"path,omitempty"`
 	To      string   `json:"to,omitempty"`
 	Paths   []string `json:"paths,omitempty"`

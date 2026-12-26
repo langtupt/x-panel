@@ -79,6 +79,11 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, tokens, err := s.auth.Refresh(r.Context(), c.Value, clientIP(r), r.UserAgent())
+	if errors.Is(err, auth.ErrRotated) {
+		// Another tab was faster; its cookies are the ones to keep.
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
 	if errors.Is(err, auth.ErrInvalidSession) || errors.Is(err, auth.ErrSuspended) {
 		s.clearAuthCookies(w)
 		writeErr(w, http.StatusUnauthorized, err.Error())

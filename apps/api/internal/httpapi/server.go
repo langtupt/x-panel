@@ -79,6 +79,7 @@ func (s *Server) Background(ctx context.Context) {
 	go s.accounts.RunGuard(ctx)
 	go s.accounts.RunDBShare(ctx)
 	go s.accounts.RunTunnel(ctx)
+	go s.accounts.RunPrune(ctx)
 }
 
 func (s *Server) Handler() http.Handler {
