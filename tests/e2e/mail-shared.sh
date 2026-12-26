@@ -23,7 +23,8 @@ clean() {
   ip netns del $NS 2>/dev/null; ip link del xpprov0 2>/dev/null
   sed -i '/provider.example.net/d' /etc/hosts
   postqueue -j 2>/dev/null | jq -r 'select(.sender|test("outside.test|split.example.com")).queue_id' | postsuper -d - 2>/dev/null
-  postconf -X smtp_host_lookup; systemctl restart postfix
+  # Addresses an earlier run found valid would be accepted without asking.
+  postconf -X smtp_host_lookup; systemctl stop postfix; rm -f /var/lib/postfix/verify_cache.*; systemctl start postfix
 }
 clean; rm -rf $T; mkdir -p $T
 trap 'xp_cleanup "splitcust splitother"; clean' EXIT
