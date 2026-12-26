@@ -20,7 +20,7 @@ hold() {
   local s; [ "$E" = postgresql ] && s="SELECT pg_sleep($3)" || s="SELECT SLEEP($3)"
   for i in $(seq "$2"); do sql "$1" "$s" >/dev/null 2>"$d/$i" & pids+=($!); done
   sleep 5; for i in "${pids[@]}"; do kill -0 "$i" 2>/dev/null && n=$((n + 1)); done; echo "$n"
-  cat "$d"/* | sort | uniq -c | head -3 >&2; wait "${pids[@]}"
+  cat "$d"/* | sort | uniq -c >&2; wait "${pids[@]}"
 }
 login admin "${XP_ADMIN_PW:-Admin@123!}"
 . "$(dirname "$0")/lib.sh"
@@ -39,10 +39,17 @@ for E in $engines; do
   eq "$(db pcb ${p}1)" 201 "another customer"; is "$(limited pcb_${p}1)" -ge 10 "its limit"
   sleep 2; L=$(lim pca_${p}1); is "$L" -lt "$La" "room is kept for the other customer"
 
+  if [ $E = mariadb ]; then # clients in the middle of logging in are nobody's connections
+    HALF=(); for _ in $(seq 20); do (exec 3<>/dev/tcp/127.0.0.1/3306; exec sleep 9) & HALF+=($!); done; sleep 1
+    is "$(mariadb -BNe "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER='unauthenticated user'")" -ge 15 "clients logging in"
+    systemctl restart xpanel-api; for _ in $(seq 30); do [ "$(curl -sk -o /dev/null -w '%{http_code}' $B/api/health)" = 200 ] && break; sleep .2; done; sleep 2
+    eq "$(lim pca_${p}1)" "$L" "they do not cut the limits"; wait "${HALF[@]}"
+  fi
+
   echo "# one application takes all it can"
   hold pca_${p}1 $((T + 10)) 50 >/tmp/held 2>/tmp/held.err & H=$!
   sleep 8; N=$(cat /tmp/held); is "$N" -le "$L" "connections it got"; is "$N" -ge $((L - 2)) "and not fewer than allowed"
-  grep -qE "too many connections for role|max_user_connections" /tmp/held.err && ok "refused by its own limit" || bad "$(cat /tmp/held.err)"
+  grep -qE "too many connections for role|max_user_connections" /tmp/held.err && ok "refused by its own limit" || bad "$(head -5 /tmp/held.err)"
   M=$(hold pcb_${p}1 8 9 2>/tmp/held2.err); eq "$M" 8 "8 connections of the other customer at the same time"
   is "$(shown pca_${p}1 | jq '.[0]')" -ge $((N - 1)) "panel shows the use: $(shown pca_${p}1)"
   eq "$(db pca ${p}2)" 201 "second database of the busy customer"; is "$(limited pca_${p}2)" -ge 10 "gets the minimum"

@@ -30,6 +30,11 @@ grep -q "limit_req zone=xp_req" /etc/nginx/conf.d/xpanel-ratelimit.conf && ok "n
 expect "$(c cust POST /auth/login '{"username":"fwcust","password":"Client12345"}')" 200 "customer login"
 expect "$(c cust GET /firewall)" 403 "customers cannot see the firewall"
 
+# fail2ban looks for log files only when it starts: a new website must be added.
+NEW=fw-$(date +%s).example.com; systemctl restart fail2ban; for _ in $(seq 40); do fail2ban-client status nginx-limit-req >/dev/null 2>&1 && break; sleep .5; done
+expect "$(c admin POST /sites "{\"user_id\":$FU,\"domain\":\"$NEW\",\"aliases\":[],\"app_type\":\"html\",\"doc_root\":\"\"}")" 201 "another website"
+fail2ban-client get nginx-limit-req logpath | grep -q "/$NEW.error.log" && ok "floods of a new website are watched for" || bad "fail2ban does not read the log of a new website"
+
 echo "### no self-lockout"
 CFG=$(base)
 expect "$(c admin PUT /firewall "$(echo "$CFG" | jq -c '.http_burst = 0')")" 200 "zero burst is valid"
@@ -47,8 +52,9 @@ forgive() { c admin POST /firewall/unban "{\"ip\":\"$VIS\"}" >/dev/null; fail2ba
 forgive; net_down; ip netns add xpv && ip link add xpv0 type veth peer name xpv1 netns xpv && ip addr add 198.18.0.1/30 dev xpv0 && ip link set xpv0 up &&
   ip -n xpv addr add $VIS/30 dev xpv1 && ip -n xpv link set xpv1 up || bad "test network"
 f2b() { fail2ban-client status nginx-limit-req 2>/dev/null | grep -q "Banned IP list:.*$VIS"; }
-# visitors <n>: each loads a page with 113 files at the same moment.
-visitors() { for v in $(seq "$1"); do ip netns exec xpv curl -s --connect-timeout 3 --max-time 15 --parallel --parallel-max 100 -H "Host: fw.example.com" -o /dev/null -w '%{http_code}\n' "http://198.18.0.1/?[1-113]" 2>/dev/null & done | sort | uniq -c | tr '\n' ' '; }
+# visitors <n>: each loads a page with 100 files at the same moment. Three fit
+# into the burst of 300 however fast the machine answers.
+visitors() { for v in $(seq "$1"); do ip netns exec xpv curl -s --connect-timeout 3 --max-time 15 --parallel --parallel-max 100 -H "Host: fw.example.com" -o /dev/null -w '%{http_code}\n' "http://198.18.0.1/?[1-100]" 2>/dev/null & done | sort | uniq -c | tr '\n' ' '; }
 sets() { (cd /tmp && runuser -u postgres -- psql -d xpanel -tAqc "$1"); }
 limits() { base | jq -c '[.http_rate, .http_burst, .http_conn]'; }
 raise() { # as after an update from an older version
@@ -58,7 +64,7 @@ OLD=$(echo "$CFG" | jq -c '.http_rate = 30 | .http_burst = 100 | .http_conn = 10
 expect "$(c admin PUT /firewall "$OLD")" 200 "limits of older versions"; raise
 expect "$(limits)" "[100,300,300]" "raised once by the update"
 grep -q "burst=300" /etc/nginx/conf.d/xpanel-ratelimit.conf && ok "nginx follows" || bad "nginx keeps the old burst"
-codes=$(visitors 3); [ "$(echo $codes)" = "339 200" ] && ok "3 visitors get every file ($codes)" || bad "3 visitors: $codes"
+codes=$(visitors 3); [ "$(echo $codes)" = "300 200" ] && ok "3 visitors get every file ($codes)" || bad "3 visitors: $codes"
 sleep 12; codes=$(visitors 5); sleep 4; f2b && bad "address banned by 5 visitors ($codes)" || ok "5 visitors at once do not get the address banned ($codes)"
 c admin PUT /firewall "$OLD" >/dev/null; systemctl restart xpanel-api; for _ in $(seq 60); do [ "$(curl -sk -o /dev/null -w '%{http_code}' $B/api/health)" = 200 ] && break; sleep .5; done; sleep 2
 expect "$(limits)" "[30,100,100]" "values set afterwards are kept"

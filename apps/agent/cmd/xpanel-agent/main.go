@@ -111,6 +111,12 @@ func main() {
 	if err := firewall.Restore(context.Background()); err != nil {
 		log.Error("restore firewall", "err", err)
 	}
+	go func() { // websites created before this was watched for
+		if err := firewall.WatchSites(context.Background()); err != nil {
+			log.Warn("fail2ban: website logs", "err", err)
+		}
+	}()
+
 	// PHP installed by older releases kept PHP's 2 MB upload limit.
 	if err := php.MigrateHostingDefaults(context.Background(), d); err != nil {
 		log.Error("php hosting defaults", "err", err)
@@ -271,7 +277,11 @@ func main() {
 
 	syncer := &web.Syncer{D: d}
 	srv.Register(agentproto.ActionWebSync, server.Typed(func(ctx context.Context, p agentproto.WebSyncParams) (any, error) {
-		return syncer.Sync(ctx, p)
+		res, err := syncer.Sync(ctx, p)
+		if err := firewall.WatchSites(ctx); err != nil {
+			log.Warn("fail2ban: website logs", "err", err)
+		}
+		return res, err
 	}))
 	srv.Register(agentproto.ActionPHPManageLogs, server.Typed(func(ctx context.Context, p agentproto.PHPManageParams) (any, error) { return php.Logs(ctx, p) }))
 	srv.Register(agentproto.ActionPHPManageList, server.Typed(func(ctx context.Context, p agentproto.PHPManageParams) (any, error) { return php.Management(ctx, p) }))
