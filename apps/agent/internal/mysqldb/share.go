@@ -23,7 +23,9 @@ func parseLogins(out string) map[string]login {
 	m := map[string]login{}
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
 		f := strings.Split(line, "\t")
-		if len(f) != 4 {
+		// Clients still logging in are gone or known a moment later. Counted as
+		// somebody else's, a burst of them would cut every customer's limit.
+		if len(f) != 4 || f[1] == "unauthenticated user" {
 			continue
 		}
 		n, err := strconv.Atoi(f[3])
