@@ -152,7 +152,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*users.User, 
 		return nil, 0, ErrInvalidSession
 	}
 	if c.Imp != 0 {
-		imp, err := s.impersonator(ctx, c.Imp, u)
+		imp, err := s.impersonator(ctx, s.users, c.Imp, u)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -164,8 +164,8 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*users.User, 
 }
 
 // impersonator loads who acts as target, if they still may.
-func (s *Service) impersonator(ctx context.Context, id int64, target *users.User) (*users.User, error) {
-	imp, err := s.users.ByID(ctx, id)
+func (s *Service) impersonator(ctx context.Context, repo *users.Repo, id int64, target *users.User) (*users.User, error) {
+	imp, err := repo.ByID(ctx, id)
 	if errors.Is(err, users.ErrNotFound) {
 		return nil, ErrInvalidSession
 	} else if err != nil {
@@ -235,8 +235,9 @@ func (s *Service) Login(ctx context.Context, username, password, code, ip, ua st
 // slower one is told to use the cookies the other received (ErrRotated).
 const rotationGrace = 30 * time.Second
 
-// Refresh rotates a refresh token. Presenting a token revoked longer ago
-// than rotationGrace is treated as theft: every session of that user ends.
+// Refresh rotates a refresh token. Presenting a token rotated longer ago
+// than rotationGrace is treated as theft: every session of who signed in
+// with it ends. A token revoked in any other way is just no longer valid.
 func (s *Service) Refresh(ctx context.Context, refresh, ip, ua string) (*users.User, Tokens, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -248,6 +249,7 @@ func (s *Service) Refresh(ctx context.Context, refresh, ip, ua string) (*users.U
 		sessID, userID int64
 		expires        time.Time
 		revoked        *time.Time
+		rotated        bool
 		impID          *int64
 	)
 	// Accounts first, then the session: the order RevokeAll locks them in.
@@ -258,8 +260,8 @@ func (s *Service) Refresh(ctx context.Context, refresh, ip, ua string) (*users.U
 		return nil, Tokens{}, err
 	}
 	err = tx.QueryRow(ctx,
-		`SELECT id, user_id, expires_at, revoked_at, impersonator_id FROM sessions WHERE token_hash=$1 FOR UPDATE`,
-		hash).Scan(&sessID, &userID, &expires, &revoked, &impID)
+		`SELECT id, user_id, expires_at, revoked_at, rotated, impersonator_id FROM sessions WHERE token_hash=$1 FOR UPDATE`,
+		hash).Scan(&sessID, &userID, &expires, &revoked, &rotated, &impID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, Tokens{}, ErrInvalidSession
 	}
@@ -267,13 +269,20 @@ func (s *Service) Refresh(ctx context.Context, refresh, ip, ua string) (*users.U
 		return nil, Tokens{}, err
 	}
 	if revoked != nil {
+		if !rotated {
+			return nil, Tokens{}, ErrInvalidSession
+		}
 		if time.Since(*revoked) < rotationGrace {
 			return nil, Tokens{}, ErrRotated
 		}
 		if err := tx.Rollback(ctx); err != nil {
 			return nil, Tokens{}, err
 		}
-		if err := s.RevokeAll(ctx, userID); err != nil {
+		owner := userID
+		if impID != nil {
+			owner = *impID
+		}
+		if err := s.RevokeAll(ctx, owner); err != nil {
 			return nil, Tokens{}, err
 		}
 		return nil, Tokens{}, ErrInvalidSession
@@ -282,7 +291,8 @@ func (s *Service) Refresh(ctx context.Context, refresh, ip, ua string) (*users.U
 		return nil, Tokens{}, ErrInvalidSession
 	}
 
-	u, err := s.users.ByID(ctx, userID)
+	repo := s.users.WithTx(tx)
+	u, err := repo.ByID(ctx, userID)
 	if err != nil {
 		return nil, Tokens{}, err
 	}
@@ -291,11 +301,11 @@ func (s *Service) Refresh(ctx context.Context, refresh, ip, ua string) (*users.U
 	}
 	var imp *users.User
 	if impID != nil {
-		if imp, err = s.impersonator(ctx, *impID, u); err != nil {
+		if imp, err = s.impersonator(ctx, repo, *impID, u); err != nil {
 			return nil, Tokens{}, err
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at=now() WHERE id=$1`, sessID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at=now(), rotated=true WHERE id=$1`, sessID); err != nil {
 		return nil, Tokens{}, err
 	}
 	t, err := s.issue(ctx, tx, u, imp, ip, ua)

@@ -36,7 +36,7 @@ log "Operating system: $PRETTY_NAME"
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update -q \
   || die "APT update failed. Check the DNS, connectivity and repository errors above."
-apt-get -o Acquire::Retries=3 install -y -q nginx postgresql mariadb-server quota openssl curl ca-certificates \
+apt-get -o DPkg::Lock::Timeout=600 -o Acquire::Retries=3 install -y -q nginx postgresql mariadb-server quota openssl curl ca-certificates \
   pure-ftpd openssh-server cron nftables
 systemctl enable --now postgresql nginx mariadb cron
 
@@ -215,7 +215,7 @@ fi
 # has no /var/log/auth.log by default). Mail jails are added when the mail
 # server is installed. Failure here never blocks the panel install.
 if ! systemd-detect-virt --container -q 2>/dev/null; then
-  if apt-get install -y -q fail2ban python3-systemd >/dev/null 2>&1; then
+  if apt-get -o DPkg::Lock::Timeout=600 install -y -q fail2ban python3-systemd >/dev/null 2>&1; then
     install -m 0644 /dev/stdin /etc/fail2ban/jail.d/xpanel.conf <<'EOF'
 # Managed by X-Panel
 [DEFAULT]

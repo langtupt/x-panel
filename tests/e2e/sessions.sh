@@ -30,6 +30,7 @@ expect "$(c sessu POST /me/password '{"current":"Client12345","new":"Changed1234
 expect "$(c sessu GET /me)" 200 "this session goes on"
 expect "$(c sessu2 GET /me)" 401 "the other access token is dead"
 expect "$(c sessu2 POST /auth/refresh)" 401 "the other refresh token too"
+expect "$(c sessu GET /me)" 200 "a stale token is not taken for theft"
 expect "$(c admin PATCH /users/$U/password '{"password":"Again123456"}')" 204 "password reset by the admin"
 expect "$(c sessu GET /me)" 401 "session of the customer ended"
 
