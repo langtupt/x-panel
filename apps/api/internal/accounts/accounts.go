@@ -154,7 +154,8 @@ func (s *Service) SetStatus(ctx context.Context, actor *users.User, id int64, st
 	if status != users.StatusActive && status != users.StatusSuspended {
 		return nil, apperr.Invalid("status phải là active hoặc suspended")
 	}
-	if _, err := s.managed(ctx, s.users, actor, id); err != nil {
+	before, err := s.managed(ctx, s.users, actor, id)
+	if err != nil {
 		return nil, err
 	}
 	reason := ""
@@ -163,7 +164,17 @@ func (s *Service) SetStatus(ctx context.Context, actor *users.User, id int64, st
 	} else if t, _ := s.users.ByID(ctx, id); t != nil && t.ExpiresAt != nil && t.ExpiresAt.Before(today()) {
 		return nil, apperr.Conflict("tài khoản đã hết hạn ngày %s: gia hạn (đổi ngày hết hạn) để mở lại", fmtDate(*t.ExpiresAt))
 	}
-	return s.setSuspension(ctx, id, status, reason)
+	u, err := s.setSuspension(ctx, id, status, reason)
+	if err != nil {
+		return nil, err
+	}
+	if status == users.StatusActive && before.SuspendReason == users.SuspendGuard {
+		// The account is open again whatever happens here.
+		if err := s.guardLockLifted(context.WithoutCancel(ctx), u.Username, actor.Username); err != nil {
+			s.log.Error("guard: record unlock", "user", u.Username, "err", err)
+		}
+	}
+	return u, nil
 }
 
 // setSuspension suspends (or re-activates) an account everywhere: logins,

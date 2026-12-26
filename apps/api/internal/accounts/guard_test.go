@@ -72,6 +72,33 @@ func TestGuardAllowed(t *testing.T) {
 	}
 }
 
+func TestGuardEnough(t *testing.T) {
+	file := agentproto.GuardEvent{Kind: "webshell", Severity: "high", User: "shop"}
+	login := agentproto.GuardEvent{Kind: "ssh_login", Severity: "high", IP: "203.0.113.9"}
+	lock := agentproto.GuardAction{Kind: "lock_account", User: "shop"}
+	ban := agentproto.GuardAction{Kind: "ban_ip", IP: "203.0.113.9"}
+	cases := []struct {
+		name   string
+		a      agentproto.GuardAction
+		events []agentproto.GuardEvent
+		want   bool
+	}{
+		{"only a matched file", lock, []agentproto.GuardEvent{file, file}, false},
+		{"file and a busy program", lock, []agentproto.GuardEvent{file, {Kind: "high_cpu", Severity: "medium", User: "shop"}}, false},
+		{"file and a miner", lock, []agentproto.GuardEvent{file, {Kind: "miner", Severity: "high", User: "shop"}}, true},
+		{"somebody else's miner", lock, []agentproto.GuardEvent{file, {Kind: "miner", Severity: "high", User: "blog"}}, false},
+		{"only a login", ban, []agentproto.GuardEvent{login}, false},
+		{"guessed password", ban, []agentproto.GuardEvent{login, {Kind: "ssh_break_in", Severity: "critical", IP: "203.0.113.9"}}, true},
+		{"scan from another address", ban, []agentproto.GuardEvent{login, {Kind: "web_scan", Severity: "low", IP: "203.0.113.8"}}, false},
+		{"scan of the account", agentproto.GuardAction{Kind: "scan_account", User: "shop"}, []agentproto.GuardEvent{file}, true},
+	}
+	for _, c := range cases {
+		if got := guardEnough(c.a, c.events); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
 func TestGuardSubject(t *testing.T) {
 	for want, e := range map[string]agentproto.GuardEvent{
 		"user:shop":   {Kind: "miner", User: "shop"},
